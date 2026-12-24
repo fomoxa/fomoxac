@@ -382,11 +382,10 @@ impl<'a> Scanner<'a> {
     fn matching(&self, start: usize, open: char, close: char) -> usize {
         let mut depth = 0i32;
 
-        for index in start..self.tokens.len() {
-            let kind = self.tokens[index].kind;
-            if kind == Kind::Punct(open) {
+        for (index, token) in self.tokens.iter().enumerate().skip(start) {
+            if token.kind == Kind::Punct(open) {
                 depth += 1;
-            } else if kind == Kind::Punct(close) {
+            } else if token.kind == Kind::Punct(close) {
                 depth -= 1;
                 if depth == 0 {
                     return index;
