@@ -4,8 +4,8 @@
 // model: Team
 // codec: edge
 // fingerprint: sha256:f79fa59bf3400d19999deaf42322718ad97dd114c5aa2f616c3536372f548e9b
-// fomoxac-version: 0.2.3
-// generated-at: 2026-10-30T06:51:28Z
+// fomoxac-version: 0.2.4
+// generated-at: 2026-12-24T07:40:19Z
 
 #![allow(dead_code, unused_imports)]
 
@@ -58,13 +58,18 @@ impl TeamEdgeCodec {
     /// Fields this codec does not carry are left as they were, which is what
     /// lets one model be split across several codecs.
     ///
-    /// A field the stream ended before takes its zero value (RFC-0002 §9.1);
+    /// In the outermost model, a field the stream ended before takes its zero
+    /// value (RFC-0002 §9.1);
     /// a field the stream ended *inside* is an error. Bytes left over after
     /// the last field belong to a newer writer's model and are ignored.
     pub fn decode(reader: &mut Reader, value: &mut Team) -> ::core::result::Result<(), DecodeError> {
-        PlayerInfoEdgeCodec::decode(reader, &mut value.captain)?;
         {
-            let count0 = if reader.field_absent() { 0 } else { reader.read_array_count()? };
+            let outer = reader.enter_nested();
+            PlayerInfoEdgeCodec::decode(reader, &mut value.captain)?;
+            reader.leave_nested(outer);
+        }
+        {
+            let count0 = if reader.field_absent() { 0 } else { reader.read_array_count(4)? };
             let elements0 = &mut value.tags;
             elements0.truncate(count0);
             elements0.reserve(count0.min(4096).saturating_sub(elements0.len()));
@@ -76,7 +81,7 @@ impl TeamEdgeCodec {
             }
         }
         {
-            let count0 = if reader.field_absent() { 0 } else { reader.read_array_count()? };
+            let count0 = if reader.field_absent() { 0 } else { reader.read_array_count(4)? };
             let elements0 = &mut value.scores;
             elements0.truncate(count0);
             elements0.reserve(count0.min(4096).saturating_sub(elements0.len()));
@@ -88,16 +93,18 @@ impl TeamEdgeCodec {
             }
         }
         {
-            let count0 = if reader.field_absent() { 0 } else { reader.read_array_count()? };
+            let count0 = if reader.field_absent() { 0 } else { reader.read_array_count(4)? };
             let elements0 = &mut value.roster;
             elements0.truncate(count0);
             elements0.reserve(count0.min(4096).saturating_sub(elements0.len()));
+            let outer0 = reader.enter_nested();
             for index0 in 0..count0 {
                 if index0 == elements0.len() {
                     elements0.push(::core::default::Default::default());
                 }
                 PlayerInfoEdgeCodec::decode(reader, &mut elements0[index0])?;
             }
+            reader.leave_nested(outer0);
         }
         ::core::result::Result::Ok(())
     }

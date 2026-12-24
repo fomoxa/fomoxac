@@ -4,8 +4,8 @@
 // model: DeviceState
 // codec: unity
 // fingerprint: sha256:4811419f2da07dfe59905a8375e58d32885a1c229ac202f3f621f1b45175b3ae
-// fomoxac-version: 0.2.3
-// generated-at: 2026-10-30T06:51:28Z
+// fomoxac-version: 0.2.4
+// generated-at: 2026-12-24T07:40:19Z
 
 package generated
 
@@ -42,7 +42,7 @@ func (DeviceStateUnityCodec) Encode(w *Writer, value *models.DeviceState) {
 // Fields this codec does not carry are left as they were, which is what lets one
 // model be split across several codecs.
 //
-// A field the stream ended before takes its zero value (RFC-0002 §9.1); a field
+// In the outermost model, a field the stream ended before takes its zero value (RFC-0002 §9.1); a field
 // the stream ended inside is an error. Bytes left over after the last field
 // belong to a newer writer's model and are ignored.
 func (DeviceStateUnityCodec) Decode(r *Reader, value *models.DeviceState) error {

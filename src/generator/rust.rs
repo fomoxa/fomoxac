@@ -102,17 +102,29 @@ pub fn codec_file(model: &Model, message: &Message, imports: &Imports<'_>) -> St
         message.fingerprint.u64()
     ));
 
-    let unused = if message.fields.is_empty() { "_" } else { "" };
+    let depth_checked = message.nesting.depth_checked;
+    let no_fields = message.fields.is_empty();
+    let unused_value = if no_fields { "_" } else { "" };
+    let unused = if no_fields && !depth_checked { "_" } else { "" };
     out.push_str(&format!(
         "    /// Writes the `{}` fields of `value`, in declaration order.\n",
         message.codec
     ));
     out.push_str(&format!(
-        "    pub fn encode({unused}writer: &mut Writer, {unused}value: &{}) {{\n",
+        "    pub fn encode({unused}writer: &mut Writer, {unused_value}value: &{}) {{\n",
         model.name
     ));
+    if depth_checked {
+        out.push_str("        writer.check_depth();\n");
+    }
     for field in &message.fields {
-        encode_field(&mut out, field, &message.codec);
+        if message.counts_depth(&field.ty) {
+            out.push_str("        writer.enter_nested();\n");
+            encode_field(&mut out, field, &message.codec);
+            out.push_str("        writer.leave_nested();\n");
+        } else {
+            encode_field(&mut out, field, &message.codec);
+        }
     }
     out.push_str("    }\n\n");
 
@@ -124,16 +136,22 @@ pub fn codec_file(model: &Model, message: &Message, imports: &Imports<'_>) -> St
     out.push_str("    /// Fields this codec does not carry are left as they were, which is what\n");
     out.push_str("    /// lets one model be split across several codecs.\n");
     out.push_str("    ///\n");
-    out.push_str("    /// A field the stream ended before takes its zero value (RFC-0002 §9.1);\n");
+    out.push_str(
+        "    /// In the outermost model, a field the stream ended before takes its zero\n",
+    );
+    out.push_str("    /// value (RFC-0002 §9.1);\n");
     out.push_str("    /// a field the stream ended *inside* is an error. Bytes left over after\n");
     out.push_str("    /// the last field belong to a newer writer's model and are ignored.\n");
     out.push_str(&format!(
-        "    pub fn decode({unused}reader: &mut Reader, {unused}value: &mut {}) \
+        "    pub fn decode({unused}reader: &mut Reader, {unused_value}value: &mut {}) \
          -> ::core::result::Result<(), DecodeError> {{\n",
         model.name
     ));
+    if depth_checked {
+        out.push_str("        reader.check_depth()?;\n");
+    }
     for field in &message.fields {
-        decode_field(&mut out, field, &message.codec);
+        decode_field(&mut out, field, message);
     }
     out.push_str("        ::core::result::Result::Ok(())\n");
     out.push_str("    }\n");
@@ -240,24 +258,29 @@ fn encode_value(
     }
 }
 
-fn decode_field(out: &mut String, field: &Field, codec: &str) {
+fn decode_field(out: &mut String, field: &Field, message: &Message) {
     let place = format!("value.{}", field.name);
 
     if let Some(name) = as_model(&field.ty) {
-        let nested = codec_type_name(name, codec);
+        let nested = codec_type_name(name, &message.codec);
+        out.push_str("        {\n");
+        out.push_str("            let outer = reader.enter_nested();\n");
         out.push_str(&format!(
-            "        {nested}::decode(reader, &mut {place})?;\n"
+            "            {nested}::decode(reader, &mut {place})?;\n"
         ));
+        out.push_str("            reader.leave_nested(outer);\n");
+        out.push_str("        }\n");
         return;
     }
 
     if let WireType::Array(element_type) = &field.ty {
         out.push_str("        {\n");
-        out.push_str(
-            "            let count0 = if reader.field_absent() { 0 } \
-             else { reader.read_array_count()? };\n",
-        );
-        decode_elements(out, element_type, &place, codec, 0, "            ");
+        out.push_str(&format!(
+            "            let count0 = if reader.field_absent() {{ 0 }} \
+             else {{ reader.read_array_count({})? }};\n",
+            message.minimum_size(element_type).max(1)
+        ));
+        decode_elements(out, element_type, &place, message, 0, "            ");
         out.push_str("        }\n");
         return;
     }
@@ -281,7 +304,7 @@ fn decode_elements(
     out: &mut String,
     element_type: &WireType,
     place: &str,
-    codec: &str,
+    message: &Message,
     depth: usize,
     pad: &str,
 ) {
@@ -291,8 +314,12 @@ fn decode_elements(
     out.push_str(&format!("{pad}let {elements} = &mut {place};\n"));
     out.push_str(&format!("{pad}{elements}.truncate({count});\n"));
     out.push_str(&format!(
-        "{pad}{elements}.reserve({count}.min(4096).saturating_sub({elements}.len()));\n"
+        "{pad}{elements}.reserve({count}.min({}).saturating_sub({elements}.len()));\n",
+        message.preallocated_elements(element_type)
     ));
+    if as_model(element_type).is_some() {
+        out.push_str(&format!("{pad}let outer{depth} = reader.enter_nested();\n"));
+    }
     out.push_str(&format!("{pad}for {index} in 0..{count} {{\n"));
     out.push_str(&format!(
         "{pad}    if {index} == {elements}.len() {{\n{pad}        {elements}.push(::core::default::Default::default());\n{pad}    }}\n"
@@ -301,22 +328,34 @@ fn decode_elements(
     let inner_pad = format!("{pad}    ");
     match element_type {
         WireType::Model(name) => {
-            let nested = codec_type_name(name, codec);
+            let nested = codec_type_name(name, &message.codec);
+            let sized = message.minimum_size(element_type) > 0;
+            if !sized {
+                out.push_str(&format!(
+                    "{inner_pad}let start{depth} = reader.position();\n"
+                ));
+            }
             out.push_str(&format!(
                 "{inner_pad}{nested}::decode(reader, &mut {slot})?;\n"
             ));
+            if !sized {
+                out.push_str(&format!(
+                    "{inner_pad}reader.check_element(start{depth})?;\n"
+                ));
+            }
         }
         WireType::Array(inner) => {
             out.push_str(&format!("{inner_pad}{{\n"));
             out.push_str(&format!(
-                "{inner_pad}    let count{} = reader.read_array_count()?;\n",
-                depth + 1
+                "{inner_pad}    let count{} = reader.read_array_count({})?;\n",
+                depth + 1,
+                message.minimum_size(inner).max(1)
             ));
             decode_elements(
                 out,
                 inner,
                 &slot,
-                codec,
+                message,
                 depth + 1,
                 &format!("{inner_pad}    "),
             );
@@ -334,6 +373,9 @@ fn decode_elements(
         }
     }
     out.push_str(&format!("{pad}}}\n"));
+    if as_model(element_type).is_some() {
+        out.push_str(&format!("{pad}reader.leave_nested(outer{depth});\n"));
+    }
 }
 
 fn as_model(ty: &WireType) -> Option<&str> {
@@ -404,6 +446,18 @@ mod tests {
                 root: "super",
             },
         )
+    }
+
+    #[test]
+    fn an_element_of_unknown_size_is_checked_after_it_is_read() {
+        let text = generated(&[("places", "Array<Vector3>")]);
+        assert!(
+            text.contains(
+                "let count0 = if reader.field_absent() { 0 } else { reader.read_array_count(1)? };"
+            ),
+            "{text}"
+        );
+        assert!(text.contains("reader.check_element(start0)?;"), "{text}");
     }
 
     #[test]
@@ -478,7 +532,7 @@ mod tests {
         assert!(text.contains("writer.write_string(element);"), "{text}");
         assert!(
             text.contains(
-                "let count0 = if reader.field_absent() { 0 } else { reader.read_array_count()? };"
+                "let count0 = if reader.field_absent() { 0 } else { reader.read_array_count(4)? };"
             ),
             "{text}"
         );
@@ -502,7 +556,7 @@ mod tests {
             "{text}"
         );
         assert!(
-            text.contains("let count1 = reader.read_array_count()?;"),
+            text.contains("let count1 = reader.read_array_count(1)?;"),
             "{text}"
         );
         assert!(

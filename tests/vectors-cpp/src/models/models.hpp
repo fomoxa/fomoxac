@@ -134,4 +134,30 @@ struct Team
     std::vector<PlayerInfo> Roster;
 };
 
+FOMOXA_MODEL
+FOMOXA_CODEC("edge")
+struct Squad
+{
+    FOMOXA_FIELD(Player)
+    FOMOXA_CODEC("edge")
+    Player Leader;
+
+    FOMOXA_FIELD(Array<Player>)
+    FOMOXA_CODEC("edge")
+    std::vector<Player> Members;
+
+    FOMOXA_FIELD(u32)
+    FOMOXA_CODEC("edge")
+    uint32_t Score = 0;
+};
+
+FOMOXA_MODEL
+FOMOXA_CODEC("edge")
+struct Node
+{
+    FOMOXA_FIELD(Array<Node>)
+    FOMOXA_CODEC("edge")
+    std::vector<Node> Children;
+};
+
 }

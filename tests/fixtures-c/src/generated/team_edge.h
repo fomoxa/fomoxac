@@ -4,8 +4,8 @@
 // model: Team
 // codec: edge
 // fingerprint: sha256:f79fa59bf3400d19999deaf42322718ad97dd114c5aa2f616c3536372f548e9b
-// fomoxac-version: 0.2.3
-// generated-at: 2026-10-30T06:51:28Z
+// fomoxac-version: 0.2.4
+// generated-at: 2026-12-24T07:40:19Z
 
 #pragma once
 
@@ -58,7 +58,7 @@ static inline bool TeamEdgeCodec_encode(FomoxaWriter *writer, const struct Team 
 // Fields this codec does not carry are left as they were, which is what lets one
 // model be split across several codecs.
 //
-// A field the stream ended before takes its zero value (RFC-0002 SS9.1); a field
+// In the outermost model, a field the stream ended before takes its zero value (RFC-0002 SS9.1); a field
 // the stream ended inside is an error. Bytes left over after the last field
 // belong to a newer writer's model and are ignored.
 //
@@ -66,13 +66,15 @@ static inline bool TeamEdgeCodec_encode(FomoxaWriter *writer, const struct Team 
 // whose buffers this one reuses.
 static inline FomoxaDecodeError TeamEdgeCodec_decode(FomoxaReader *reader, struct Team *value) {
     {
+        size_t outer = fomoxa_reader_enter_nested(reader);
         FomoxaDecodeError error = PlayerInfoEdgeCodec_decode(reader, &value->Captain);
         if (!fomoxa_decode_error_ok(&error)) return error;
+        fomoxa_reader_leave_nested(reader, outer);
     }
     {
         size_t count = 0;
         if (!fomoxa_reader_field_absent(reader)) {
-            FomoxaDecodeError error = fomoxa_reader_read_array_count(reader, &count);
+            FomoxaDecodeError error = fomoxa_reader_read_array_count(reader, 4, &count);
             if (!fomoxa_decode_error_ok(&error)) return error;
         }
         FomoxaArray_string *array = &value->Tags;
@@ -114,7 +116,7 @@ static inline FomoxaDecodeError TeamEdgeCodec_decode(FomoxaReader *reader, struc
     {
         size_t count = 0;
         if (!fomoxa_reader_field_absent(reader)) {
-            FomoxaDecodeError error = fomoxa_reader_read_array_count(reader, &count);
+            FomoxaDecodeError error = fomoxa_reader_read_array_count(reader, 4, &count);
             if (!fomoxa_decode_error_ok(&error)) return error;
         }
         FomoxaArray_u32 *array = &value->Scores;
@@ -155,7 +157,7 @@ static inline FomoxaDecodeError TeamEdgeCodec_decode(FomoxaReader *reader, struc
     {
         size_t count = 0;
         if (!fomoxa_reader_field_absent(reader)) {
-            FomoxaDecodeError error = fomoxa_reader_read_array_count(reader, &count);
+            FomoxaDecodeError error = fomoxa_reader_read_array_count(reader, 4, &count);
             if (!fomoxa_decode_error_ok(&error)) return error;
         }
         FomoxaArray_PlayerInfo *array = &value->Roster;
@@ -168,6 +170,7 @@ static inline FomoxaDecodeError TeamEdgeCodec_decode(FomoxaReader *reader, struc
             array->items = NULL;
         }
         size_t capacity = array->count;
+        size_t outer = fomoxa_reader_enter_nested(reader);
         for (size_t i = 0; i < count; ++i) {
             if (i == array->count) {
                 if (i == capacity) {
@@ -193,6 +196,7 @@ static inline FomoxaDecodeError TeamEdgeCodec_decode(FomoxaReader *reader, struc
                 if (!fomoxa_decode_error_ok(&error)) return error;
             }
         }
+        fomoxa_reader_leave_nested(reader, outer);
     }
     return fomoxa_decode_ok();
 }

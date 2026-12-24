@@ -1,5 +1,5 @@
 use crate::fingerprint::Fingerprint;
-use crate::ir::{Field, Message, Model, Schema, WireType, SCHEMA_VERSION};
+use crate::ir::{self, Field, Message, Model, Nesting, Schema, WireType, SCHEMA_VERSION};
 use crate::json::Json;
 
 pub const PATH: &str = ".fomoxa/schema.json";
@@ -135,10 +135,17 @@ pub fn from_json(text: &str) -> Result<Schema, String> {
         .and_then(Json::as_object)
         .ok_or("schema.json has no `models` object")?;
 
-    let models = models
+    let mut models = models
         .iter()
         .map(|(name, value)| read_model(name, value))
         .collect::<Result<Vec<Model>, String>>()?;
+
+    let resolved = models.clone();
+    for (model, owner) in models.iter_mut().zip(&resolved) {
+        for message in &mut model.messages {
+            message.nesting = ir::nesting(owner, &message.codec, &resolved);
+        }
+    }
 
     Ok(Schema {
         schema_version: SCHEMA_VERSION,
@@ -251,6 +258,7 @@ fn read_message(model: &str, codec: &str, value: &Json) -> Result<Message, Strin
         fingerprint,
         prefixes,
         fields,
+        nesting: Nesting::default(),
     })
 }
 

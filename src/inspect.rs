@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use crate::fingerprint::Fingerprint;
-use crate::ir::{Message, Schema, WireType};
+use crate::ir::{Message, Schema, WireType, MAX_NESTED_DEPTH};
 
 #[derive(Debug, Clone)]
 pub enum Input {
@@ -252,7 +252,7 @@ fn render(schema: &Schema, message: &Message, bytes: &[u8]) -> Result<String, St
         .unwrap_or(4)
         .max(7);
 
-    fields(&mut out, schema, message, &mut cursor, width, 0)?;
+    fields(&mut out, schema, message, &mut cursor, width, 0, 0)?;
 
     if cursor.remaining() > 0 {
         blank_line(&mut out);
@@ -274,12 +274,20 @@ fn fields(
     message: &Message,
     cursor: &mut Cursor<'_>,
     width: usize,
-    depth: usize,
+    indent: usize,
+    level: u32,
 ) -> Result<(), String> {
-    let pad = "  ".repeat(depth);
+    let pad = "  ".repeat(indent);
+
+    if level > MAX_NESTED_DEPTH {
+        return Err(format!(
+            "offset {}: a model nested more than {MAX_NESTED_DEPTH} levels deep - RFC-0002 §5.3",
+            cursor.at
+        ));
+    }
 
     for field in &message.fields {
-        if cursor.remaining() == 0 {
+        if level == 0 && cursor.remaining() == 0 {
             out.push_str(&format!(
                 "{pad}{:width$} : {} = absent (the stream ended before this field)\n",
                 field.name,
@@ -297,10 +305,18 @@ fn fields(
                     field.ty.spelling()
                 ));
                 let nested = nested_message(schema, name, &message.codec)?;
-                fields(out, schema, nested, cursor, width, depth + 1)?;
+                fields(out, schema, nested, cursor, width, indent + 1, level + 1)?;
             }
             WireType::Array(element) => {
                 let count = read_u32(cursor, "an array count")? as usize;
+                let minimum = message.minimum_size(element).max(1) as usize;
+                if count > cursor.remaining() / minimum {
+                    return Err(format!(
+                        "offset {offset}: an array of {count} elements needs at least {minimum} \
+                         byte(s) each, {} remain - RFC-0002 §10.1",
+                        cursor.remaining()
+                    ));
+                }
                 out.push_str(&format!(
                     "{pad}{:width$} : {} = {count} element(s)\n",
                     field.name,
@@ -313,7 +329,7 @@ fn fields(
                         WireType::Model(name) => {
                             out.push_str(&format!("{pad}  [{index}] =\n"));
                             let nested = nested_message(schema, name, &message.codec)?;
-                            fields(out, schema, nested, cursor, width, depth + 2)?;
+                            fields(out, schema, nested, cursor, width, indent + 2, level + 1)?;
                         }
                         element => {
                             let value = value(cursor, element)?;

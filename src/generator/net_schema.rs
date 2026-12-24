@@ -238,6 +238,7 @@ fn message_constant(message: &Message) -> String {
 
 #[cfg(test)]
 mod tests {
+
     use super::*;
     use crate::fingerprint::Fingerprint;
     use crate::ir::Model;
@@ -254,6 +255,7 @@ mod tests {
             fingerprint: prefixes.last().copied().unwrap_or(Fingerprint::of(model)),
             prefixes,
             fields: Vec::new(),
+            nesting: Default::default(),
         }
     }
 

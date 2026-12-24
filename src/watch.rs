@@ -17,9 +17,9 @@ pub fn run(
     settle_interval: Duration,
     mut should_stop: impl FnMut() -> bool,
 ) -> Result<(), String> {
+    let baseline = snapshot(options);
     regenerate(options, quiet);
-
-    let mut last = snapshot(options)?;
+    let mut last = baseline?;
 
     while !should_stop() {
         std::thread::sleep(poll_interval);

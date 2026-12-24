@@ -69,6 +69,8 @@ export class Limits {
     static readonly UNLIMITED: Limits = new Limits(0xffffffff, 0xffffffff, 0xffffffff);
 }
 
+const MAX_NESTED_DEPTH = 64;
+
 /**
  * Appends Fomoxa-encoded values to a growable buffer.
  *
@@ -79,11 +81,13 @@ export class Writer {
     private bytes: Uint8Array;
     private view: DataView;
     private len: number;
+    private nested: number;
 
     constructor(capacity: number = 64) {
         this.bytes = new Uint8Array(Math.max(capacity, 1));
         this.view = new DataView(this.bytes.buffer);
         this.len = 0;
+        this.nested = 0;
     }
 
     /** The number of bytes written so far. */
@@ -102,6 +106,23 @@ export class Writer {
 
     clear(): void {
         this.len = 0;
+        this.nested = 0;
+    }
+
+    enterNested(): void {
+        this.nested++;
+    }
+
+    leaveNested(): void {
+        this.nested--;
+    }
+
+    checkDepth(): void {
+        if (this.nested > MAX_NESTED_DEPTH) {
+            throw new RangeError(
+                "fomoxa: a nested model is deeper than 64 levels (RFC-0002 §5.3)",
+            );
+        }
     }
 
     private ensure(extra: number): void {
@@ -312,6 +333,8 @@ export class Reader {
     private bytes: Uint8Array;
     private view: DataView;
     private pos: number;
+    private absentAt: number;
+    private nested: number;
     private readonly limits: Limits;
 
     /** Creates a reader over `bytes` with {@link Limits.UNLIMITED}. */
@@ -319,6 +342,8 @@ export class Reader {
         this.bytes = bytes;
         this.view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
         this.pos = 0;
+        this.absentAt = bytes.byteLength;
+        this.nested = 0;
         this.limits = limits;
     }
 
@@ -332,6 +357,8 @@ export class Reader {
         }
         this.bytes = bytes;
         this.pos = 0;
+        this.absentAt = bytes.byteLength;
+        this.nested = 0;
     }
 
     /** The cursor position, in bytes from the start. */
@@ -357,9 +384,13 @@ export class Reader {
      * whole of RFC-0002 §9.1's first rule:
      *
      * ```text
-     * remaining === 0 at a field boundary
+     * remaining === 0 at a field boundary of the outermost model
      *   -> the writer's model stopped here; this field and every field after
      *      it are absent, and take their zero value. Not an error.
+     *
+     * remaining === 0 inside a nested model or an array element
+     *   -> nested models do not evolve (RFC-0002 §5.2), so the field is not
+     *      absent and reading it throws DecodeError.
      *
      * remaining > 0 but fewer bytes than the field needs
      *   -> the field started and the stream ran out inside it. That is a
@@ -370,7 +401,33 @@ export class Reader {
      * field as a zero would hide packet corruption behind a plausible value.
      */
     fieldAbsent(): boolean {
-        return this.remaining === 0;
+        return this.pos === this.absentAt;
+    }
+
+    enterNested(): number {
+        const outer = this.absentAt;
+        if (this.pos !== outer) {
+            this.absentAt = -1;
+        }
+        this.nested++;
+        return outer;
+    }
+
+    leaveNested(outer: number): void {
+        this.absentAt = outer;
+        this.nested--;
+    }
+
+    checkDepth(): void {
+        if (this.nested > MAX_NESTED_DEPTH && this.absentAt < 0) {
+            throw DecodeError.lengthOverflow(this.nested, MAX_NESTED_DEPTH);
+        }
+    }
+
+    checkElement(start: number): void {
+        if (this.pos === start) {
+            throw DecodeError.lengthOverflow(1, 0);
+        }
     }
 
     /** The limits this reader enforces. */
@@ -460,13 +517,7 @@ export class Reader {
         const start = this.pos;
         const len = this.readLength(this.limits.maxStringLen);
 
-        let offset: number;
-        try {
-            offset = this.take(len);
-        } catch (error) {
-            this.pos = start;
-            throw error;
-        }
+        const offset = this.take(len);
 
         if (current !== undefined && current !== null && fomoxaSameText(this.bytes, offset, len, current)) {
             return current;
@@ -482,16 +533,9 @@ export class Reader {
 
     /** Reads a `bytes` blob: a `u32` length, then that many raw bytes. */
     readBytes(current?: Uint8Array): Uint8Array {
-        const start = this.pos;
         const len = this.readLength(this.limits.maxBytesLen);
 
-        let offset: number;
-        try {
-            offset = this.take(len);
-        } catch (error) {
-            this.pos = start;
-            throw error;
-        }
+        const offset = this.take(len);
 
         if (current !== undefined && current !== null && current.length === len) {
             fomoxaCopy(this.bytes, offset, current, len);
@@ -502,18 +546,28 @@ export class Reader {
 
     /**
      * Reads an `Array<T>`'s element count (RFC-0002 §6), checked against
-     * {@link Limits.maxArrayCount} before the caller reads a single element.
+     * {@link Limits.maxArrayCount} and against the bytes remaining, at
+     * `minimumSize` bytes per element, before the caller reads a single
+     * element (RFC-0002 §10.1).
      */
-    readArrayCount(): number {
-        return this.readLength(this.limits.maxArrayCount);
+    readArrayCount(minimumSize: number): number {
+        const start = this.pos;
+        const count = this.readLength(this.limits.maxArrayCount);
+        const limit = Math.floor(this.remaining / minimumSize);
+        if (count > limit) {
+            this.pos = start;
+            throw DecodeError.lengthOverflow(count, limit);
+        }
+        return count;
     }
 
     private readLength(limit: number): number {
         const start = this.pos;
         const len = this.readU32();
-        if (len > limit) {
+        const remaining = this.remaining;
+        if (len > remaining || len > limit) {
             this.pos = start;
-            throw DecodeError.lengthOverflow(len, limit);
+            throw DecodeError.lengthOverflow(len, Math.min(limit, remaining));
         }
         return len;
     }

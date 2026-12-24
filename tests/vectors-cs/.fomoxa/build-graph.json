@@ -1,15 +1,17 @@
 {
   "schema_version": 1,
-  "generator": "fomoxac 0.2.3",
-  "schema_fingerprint": "sha256:613186f60497e44945aa20d676394447395594490ca193417f162e855cb11ad2",
+  "generator": "fomoxac 0.2.4",
+  "schema_fingerprint": "sha256:d0634b8f411da2cab9aa9aa6e70103fd2bb620b0eea75fb9fc8c1b82bf2d5c7a",
   "sha256_of": "each file with its `// generated-at:` line emptied, so an unchanged schema keeps an unchanged digest",
   "sources": {
     "src/models/Models.cs": {
       "models": [
         "DeviceState",
         "EveryPrimitive",
+        "Node",
         "Player",
         "PlayerInfo",
+        "Squad",
         "Team"
       ],
       "outputs": [
@@ -18,42 +20,56 @@
           "model": "DeviceState",
           "codec": "edge",
           "fingerprint": "sha256:4625cb8e64b0827a10cda93e581ed653e550290885f97a5f857ec0ef39012b91",
-          "sha256": "b187c3ca066aca68c6831915c5d99b7ddc25a19d87cafa8397df11620b6a7811"
+          "sha256": "84b2be7353be37b6107c96278cf1d708202bffa14b4fad819e7357a463afb262"
         },
         {
           "path": "src/generated/DeviceStateUnityCodec.cs",
           "model": "DeviceState",
           "codec": "unity",
           "fingerprint": "sha256:4811419f2da07dfe59905a8375e58d32885a1c229ac202f3f621f1b45175b3ae",
-          "sha256": "b1dcc6619963ed4c888fd753bbb02bf1c257356c4813e62b1a3b557b34eaca9f"
+          "sha256": "7c7a8c26a83f05996623054b82da001d3b63aafcb215aa810464e5904ab3aac6"
         },
         {
           "path": "src/generated/EveryPrimitiveEdgeCodec.cs",
           "model": "EveryPrimitive",
           "codec": "edge",
           "fingerprint": "sha256:2ec0c98895e5a4e1eb31bbd973766c1907415b625e8fb0228fc4d843535a6512",
-          "sha256": "710cdac071e2cb55a4bcaa258b0c9db8957f67b896eed9b48b1862cfd0cc9ea6"
+          "sha256": "ed2b82cd9325701b738846ab78c3b14d0084999ece798a900c810bd4f8548827"
+        },
+        {
+          "path": "src/generated/NodeEdgeCodec.cs",
+          "model": "Node",
+          "codec": "edge",
+          "fingerprint": "sha256:faf63f5344f9bbd3f084c2f952edd2512eb96fd73e083dd8623545158991b63e",
+          "sha256": "ffecf4baaa84359dd67756c268f9057f8ecc043b907510881c658001ef4a1819"
         },
         {
           "path": "src/generated/PlayerEdgeCodec.cs",
           "model": "Player",
           "codec": "edge",
           "fingerprint": "sha256:19d8f679a9bb419fad6a11350c111bf9616b8f2e3bf281fb5c9be837216ca2fa",
-          "sha256": "7eaf10354cfcde049fa4d636b5ca6758397aa2b6df3ca0440fe79c98ec93f079"
+          "sha256": "5b9aba03baf245f0d8f1538df1de9f23834ac966950acce8c223992f04cdfb11"
         },
         {
           "path": "src/generated/PlayerInfoEdgeCodec.cs",
           "model": "PlayerInfo",
           "codec": "edge",
           "fingerprint": "sha256:b87a1c88c5b6e0ddeff880c1b11d61633d4c0cfc7fcd31a10bbea40d6c3fbbcd",
-          "sha256": "77f93a51feabb8f951804c3b0c3a810524c21241a73208e9d13f090dda39fad6"
+          "sha256": "66ee12b2a6e769d2b7b12ae622b1e9ec45adc141d7069aa5d0cb5c8d69a1807d"
+        },
+        {
+          "path": "src/generated/SquadEdgeCodec.cs",
+          "model": "Squad",
+          "codec": "edge",
+          "fingerprint": "sha256:fac0db8db76fe88ca8bf93fa3bcb489a78af2900a589b9c55fe78e54e8fcba48",
+          "sha256": "013fdd10093a96a68e22b25430e8341d7736ca2be7a827eb327a86c53b807f0e"
         },
         {
           "path": "src/generated/TeamEdgeCodec.cs",
           "model": "Team",
           "codec": "edge",
           "fingerprint": "sha256:f79fa59bf3400d19999deaf42322718ad97dd114c5aa2f616c3536372f548e9b",
-          "sha256": "270d29612e9775e99de087a035f3925108f78ef3ca7a74cb151ee41a4b8b1057"
+          "sha256": "6c864ee1d7c7afb53e442676f5622ef4e9e83ebfa178e0743ab831b3fb7f42fa"
         }
       ]
     }
@@ -62,17 +78,17 @@
     {
       "path": "src/generated/Runtime.cs",
       "kind": "runtime",
-      "sha256": "ee1abec709cc3a0d26ff760611ee6277d6e3cff94ca7f7843e255030011dcd56"
+      "sha256": "3c4f2a72c4e55ca58895332794d5d5e5e20f98531c906687edad6b677e383a32"
     },
     {
       "path": "src/generated/Handshake.cs",
       "kind": "handshake",
-      "sha256": "6d5c47e6de22ea19a61a5fca176c5e7621263d2dfd4dfc7bbde09b7b53e9172a"
+      "sha256": "608e12220c31a9634379199e73fa58b6cbd2a8b56ef9bfb9fc98b826fe81a088"
     },
     {
       "path": "src/generated/NetSchema.cs",
       "kind": "net_schema",
-      "sha256": "abaa03336fa67feb0c8414ee6cee09fdc3a3754d61f1e43c335829d57f428682"
+      "sha256": "63bb010d981f2c6ef7bd1339dc64dfd464673f7825324385565a4c73757cde26"
     }
   ]
 }

@@ -4,8 +4,8 @@
 // model: Player
 // codec: edge
 // fingerprint: sha256:01fc1f8d5768cded1cb94f6d37b2f32412b40376e78e3c36ac8a5e70cee183f4
-// fomoxac-version: 0.2.3
-// generated-at: 2026-10-30T06:51:28Z
+// fomoxac-version: 0.2.4
+// generated-at: 2026-12-24T07:40:19Z
 
 #pragma once
 
@@ -48,7 +48,7 @@ static inline bool PlayerEdgeCodec_encode(FomoxaWriter *writer, const struct Pla
 // Fields this codec does not carry are left as they were, which is what lets one
 // model be split across several codecs.
 //
-// A field the stream ended before takes its zero value (RFC-0002 SS9.1); a field
+// In the outermost model, a field the stream ended before takes its zero value (RFC-0002 SS9.1); a field
 // the stream ended inside is an error. Bytes left over after the last field
 // belong to a newer writer's model and are ignored.
 //

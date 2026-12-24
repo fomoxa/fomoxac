@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -89,6 +90,24 @@ var roundTrips = map[string]func([]byte) ([]byte, error){
 		generated.TeamEdgeCodec{}.Encode(writer, &value)
 		return writer.Bytes(), nil
 	},
+	"Squad.edge": func(payload []byte) ([]byte, error) {
+		var value models.Squad
+		if err := (generated.SquadEdgeCodec{}).Decode(generated.NewReader(payload), &value); err != nil {
+			return nil, err
+		}
+		writer := generated.NewWriter()
+		generated.SquadEdgeCodec{}.Encode(writer, &value)
+		return writer.Bytes(), nil
+	},
+	"Node.edge": func(payload []byte) ([]byte, error) {
+		var value models.Node
+		if err := (generated.NodeEdgeCodec{}).Decode(generated.NewReader(payload), &value); err != nil {
+			return nil, err
+		}
+		writer := generated.NewWriter()
+		generated.NodeEdgeCodec{}.Encode(writer, &value)
+		return writer.Bytes(), nil
+	},
 }
 
 var sharedWriter = generated.NewWriterSize(1)
@@ -137,6 +156,24 @@ var sharedRoundTrips = map[string]func([]byte) ([]byte, error){
 		}
 		sharedWriter.Reset()
 		generated.TeamEdgeCodec{}.Encode(sharedWriter, &value)
+		return sharedWriter.Bytes(), nil
+	},
+	"Squad.edge": func(payload []byte) ([]byte, error) {
+		var value models.Squad
+		if err := (generated.SquadEdgeCodec{}).Decode(generated.NewReader(payload), &value); err != nil {
+			return nil, err
+		}
+		sharedWriter.Reset()
+		generated.SquadEdgeCodec{}.Encode(sharedWriter, &value)
+		return sharedWriter.Bytes(), nil
+	},
+	"Node.edge": func(payload []byte) ([]byte, error) {
+		var value models.Node
+		if err := (generated.NodeEdgeCodec{}).Decode(generated.NewReader(payload), &value); err != nil {
+			return nil, err
+		}
+		sharedWriter.Reset()
+		generated.NodeEdgeCodec{}.Encode(sharedWriter, &value)
 		return sharedWriter.Bytes(), nil
 	},
 }
@@ -188,6 +225,20 @@ var reusableCodecs = map[string]reusableCodec{
 			return generated.TeamEdgeCodec{}.Decode(r, value.(*models.Team))
 		},
 		encode: func(w *generated.Writer, value any) { generated.TeamEdgeCodec{}.Encode(w, value.(*models.Team)) },
+	},
+	"Squad.edge": {
+		create: func() any { return &models.Squad{} },
+		decode: func(r *generated.Reader, value any) error {
+			return generated.SquadEdgeCodec{}.Decode(r, value.(*models.Squad))
+		},
+		encode: func(w *generated.Writer, value any) { generated.SquadEdgeCodec{}.Encode(w, value.(*models.Squad)) },
+	},
+	"Node.edge": {
+		create: func() any { return &models.Node{} },
+		decode: func(r *generated.Reader, value any) error {
+			return generated.NodeEdgeCodec{}.Decode(r, value.(*models.Node))
+		},
+		encode: func(w *generated.Writer, value any) { generated.NodeEdgeCodec{}.Encode(w, value.(*models.Node)) },
 	},
 }
 
@@ -250,6 +301,37 @@ func checkReaderReuse() {
 	check(errors.As(err, &decodeError) && invalidReader.Position() == 0 && kept == "kept", "ReadStringInto rejects invalid UTF-8 and leaves the cursor and the value")
 }
 
+func nodeChain(depth int) *models.Node {
+	node := models.Node{}
+	for level := 0; level < depth; level++ {
+		node = models.Node{Children: []models.Node{node}}
+	}
+	return &node
+}
+
+func encodeRefuses(writer *generated.Writer, value *models.Node) (refused bool) {
+	defer func() { refused = recover() != nil }()
+	generated.NodeEdgeCodec{}.Encode(writer, value)
+	return false
+}
+
+func checkEncoderDepth() {
+	writer := generated.NewWriter()
+	check(!encodeRefuses(writer, nodeChain(64)) && len(writer.Bytes()) == 260, "the encoder refused 64 nested levels")
+	writer.Reset()
+	check(encodeRefuses(writer, nodeChain(65)), "the encoder wrote 65 nested levels")
+	writer.Reset()
+	check(!encodeRefuses(writer, nodeChain(64)), "Reset did not clear the depth of a refused encode")
+
+	var held models.Squad
+	for _, members := range []int{5000, 6000} {
+		payload := make([]byte, 20+12*members)
+		binary.LittleEndian.PutUint32(payload[12:], uint32(members))
+		err := (generated.SquadEdgeCodec{}).Decode(generated.NewReader(payload), &held)
+		check(err == nil && len(held.Members) == members, "a held value did not grow to %d elements: %v", members, err)
+	}
+}
+
 var identities = map[string]identity{
 	"Player.edge":         {generated.PlayerEdgeCodecMessageID, generated.PlayerEdgeCodecFingerprint},
 	"PlayerInfo.edge":     {generated.PlayerInfoEdgeCodecMessageID, generated.PlayerInfoEdgeCodecFingerprint},
@@ -257,6 +339,8 @@ var identities = map[string]identity{
 	"DeviceState.unity":   {generated.DeviceStateUnityCodecMessageID, generated.DeviceStateUnityCodecFingerprint},
 	"EveryPrimitive.edge": {generated.EveryPrimitiveEdgeCodecMessageID, generated.EveryPrimitiveEdgeCodecFingerprint},
 	"Team.edge":           {generated.TeamEdgeCodecMessageID, generated.TeamEdgeCodecFingerprint},
+	"Squad.edge":          {generated.SquadEdgeCodecMessageID, generated.SquadEdgeCodecFingerprint},
+	"Node.edge":           {generated.NodeEdgeCodecMessageID, generated.NodeEdgeCodecFingerprint},
 }
 
 var errorKinds = map[string]string{
@@ -365,6 +449,7 @@ func main() {
 
 	checkReusedTargets(vectors.Accept)
 	checkReaderReuse()
+	checkEncoderDepth()
 
 	checkNetSchema(vectors)
 

@@ -17,6 +17,8 @@
 #include "generated/player_edge.hpp"
 #include "generated/player_info_edge.hpp"
 #include "generated/team_edge.hpp"
+#include "generated/squad_edge.hpp"
+#include "generated/node_edge.hpp"
 
 using namespace generated;
 
@@ -97,6 +99,8 @@ const std::map<std::string, RoundTrip> kReusedRoundTrips = {
     {"DeviceState.unity", reused_round_trip<DeviceStateUnityCodec, models::DeviceState>()},
     {"EveryPrimitive.edge", reused_round_trip<EveryPrimitiveEdgeCodec, models::EveryPrimitive>()},
     {"Team.edge", reused_round_trip<TeamEdgeCodec, models::Team>()},
+    {"Squad.edge", reused_round_trip<SquadEdgeCodec, models::Squad>()},
+    {"Node.edge", reused_round_trip<NodeEdgeCodec, models::Node>()},
 };
 
 const std::map<std::string, RoundTrip> kSharedRoundTrips = {
@@ -105,6 +109,8 @@ const std::map<std::string, RoundTrip> kSharedRoundTrips = {
     {"DeviceState.unity", shared_round_trip<DeviceStateUnityCodec, models::DeviceState>()},
     {"EveryPrimitive.edge", shared_round_trip<EveryPrimitiveEdgeCodec, models::EveryPrimitive>()},
     {"Team.edge", shared_round_trip<TeamEdgeCodec, models::Team>()},
+    {"Squad.edge", shared_round_trip<SquadEdgeCodec, models::Squad>()},
+    {"Node.edge", shared_round_trip<NodeEdgeCodec, models::Node>()},
 };
 
 const std::map<std::string, RoundTrip> kRoundTrips = {
@@ -113,6 +119,8 @@ const std::map<std::string, RoundTrip> kRoundTrips = {
     {"DeviceState.unity", round_trip<DeviceStateUnityCodec, models::DeviceState>()},
     {"EveryPrimitive.edge", round_trip<EveryPrimitiveEdgeCodec, models::EveryPrimitive>()},
     {"Team.edge", round_trip<TeamEdgeCodec, models::Team>()},
+    {"Squad.edge", round_trip<SquadEdgeCodec, models::Squad>()},
+    {"Node.edge", round_trip<NodeEdgeCodec, models::Node>()},
 };
 
 struct Identity {
@@ -127,6 +135,8 @@ const std::map<std::string, Identity> kIdentities = {
     {"DeviceState.unity", {DeviceStateUnityCodec::kMessageId, DeviceStateUnityCodec::kFingerprint}},
     {"EveryPrimitive.edge", {EveryPrimitiveEdgeCodec::kMessageId, EveryPrimitiveEdgeCodec::kFingerprint}},
     {"Team.edge", {TeamEdgeCodec::kMessageId, TeamEdgeCodec::kFingerprint}},
+    {"Squad.edge", {SquadEdgeCodec::kMessageId, SquadEdgeCodec::kFingerprint}},
+    {"Node.edge", {NodeEdgeCodec::kMessageId, NodeEdgeCodec::kFingerprint}},
 };
 
 const std::map<std::string, DecodeError::Kind> kErrorKinds = {
@@ -181,6 +191,34 @@ void check_net_schema() {
     }
 }
 
+models::Node node_chain(int depth) {
+    models::Node node;
+    for (int level = 0; level < depth; ++level) {
+        models::Node parent;
+        parent.Children.push_back(std::move(node));
+        node = std::move(parent);
+    }
+    return node;
+}
+
+bool encode_refuses(Writer& writer, const models::Node& value) {
+    try {
+        NodeEdgeCodec::encode(writer, value);
+        return false;
+    } catch (const std::length_error&) {
+        return true;
+    }
+}
+
+void check_encoder_depth() {
+    Writer writer;
+    check(!encode_refuses(writer, node_chain(64)) && writer.size() == 260, "the encoder refused 64 nested levels");
+    writer.clear();
+    check(encode_refuses(writer, node_chain(65)), "the encoder wrote 65 nested levels");
+    writer.clear();
+    check(!encode_refuses(writer, node_chain(64)), "clear did not clear the depth of a refused encode");
+}
+
 int main() {
     std::string line;
     while (std::getline(std::cin, line)) {
@@ -232,6 +270,7 @@ int main() {
     }
 
     check_net_schema();
+    check_encoder_depth();
 
     std::printf("%d/%d checks passed\n", checks - failures, checks);
     return failures == 0 && checks > 0 ? 0 : 1;

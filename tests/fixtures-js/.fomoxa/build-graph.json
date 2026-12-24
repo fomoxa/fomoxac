@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "generator": "fomoxac 0.2.3",
-  "schema_fingerprint": "sha256:bf32c8e0dd47fb9fd24a2f56ac986e5ab447520fbfe6af6dba12a23f0da4c74f",
+  "generator": "fomoxac 0.2.4",
+  "schema_fingerprint": "sha256:40f91d154e2c319de65fbe25e38f30f07edecd6575730b280368bc117e924238",
   "sha256_of": "each file with its `// generated-at:` line emptied, so an unchanged schema keeps an unchanged digest",
   "sources": {
     "src/models/device_state.js": {
@@ -15,28 +15,28 @@
           "model": "DeviceState",
           "codec": "edge",
           "fingerprint": "sha256:4625cb8e64b0827a10cda93e581ed653e550290885f97a5f857ec0ef39012b91",
-          "sha256": "3f35bdadb69c0bd31c6e5d6b1cdef5af9a9fd2f395570011950d28f9bb407bd9"
+          "sha256": "2c861e68951237d2f83de9d6980018f5a1e7e3d764091a57e0abc465560aaf68"
         },
         {
           "path": "src/generated/device_state_unity.js",
           "model": "DeviceState",
           "codec": "unity",
           "fingerprint": "sha256:4811419f2da07dfe59905a8375e58d32885a1c229ac202f3f621f1b45175b3ae",
-          "sha256": "1f9e24dcd5970a18e06f17e9fd42282d371d32084c8ff746a0d6a4db2c91c815"
+          "sha256": "1bd0a61969471385a9ff4684df5dd30949d2da6b478db7b24dc1da485892bd09"
         },
         {
           "path": "src/generated/telemetry_edge.js",
           "model": "Telemetry",
           "codec": "edge",
           "fingerprint": "sha256:6c195d481f875b06724cca44354fa1e278c6a1dc077c0ca72622cee44f475ef5",
-          "sha256": "82f8d9dea8df3e0c4d67d8318660b55b7a791d957b0bfca3f69c7e99dfe29863"
+          "sha256": "34c4fe7d038b4fa5076c0af80196ff4be6a1b8fe40507abd0d5cb21eb3ff6391"
         },
         {
           "path": "src/generated/telemetry_orange_pi.js",
           "model": "Telemetry",
           "codec": "orange_pi",
           "fingerprint": "sha256:795e4aaf9379b5fef010061b70469a498b522a0856b080be6dfa6cde562b3998",
-          "sha256": "3c415e6df0a4469a5020ba82fa5f4b599d6b5c0115cab34e1e3afc2eb9859ad8"
+          "sha256": "16643e3425659d1b869153baac5542a2877216fe97f4568221897618caeaa70a"
         }
       ]
     },
@@ -50,44 +50,60 @@
           "model": "EveryPrimitive",
           "codec": "edge",
           "fingerprint": "sha256:2ec0c98895e5a4e1eb31bbd973766c1907415b625e8fb0228fc4d843535a6512",
-          "sha256": "fcc1b8f240d96a4d03a62cd723469920d7c4b109f245a6a4280c35d4f8643ba5"
+          "sha256": "4f2951375d508fe25eba74a31d1a303f6d2ac8c290f9eab47309b2e5caf7d383"
         }
       ]
     },
     "src/models/player.js": {
       "models": [
+        "Node",
         "Player",
         "PlayerInfo",
+        "Squad",
         "Team"
       ],
       "outputs": [
+        {
+          "path": "src/generated/node_edge.js",
+          "model": "Node",
+          "codec": "edge",
+          "fingerprint": "sha256:faf63f5344f9bbd3f084c2f952edd2512eb96fd73e083dd8623545158991b63e",
+          "sha256": "6d3810cb01f9bad9f9a73e37d9a32c66e68583e291a53662ac0198db29c8d19d"
+        },
         {
           "path": "src/generated/player_edge.js",
           "model": "Player",
           "codec": "edge",
           "fingerprint": "sha256:19d8f679a9bb419fad6a11350c111bf9616b8f2e3bf281fb5c9be837216ca2fa",
-          "sha256": "a277166f10bf172fafe69f9612acc0e5edfbf100d2c91121ddde3fe2654edae9"
+          "sha256": "6ab5057c6eb5cff514073add0bd96fc5c843da287d6770e49c29175beb60b0f2"
         },
         {
           "path": "src/generated/player_unity.js",
           "model": "Player",
           "codec": "unity",
           "fingerprint": "sha256:3a09927a6d1a81f17c7ca42ee0bd208ad552c9b688495fa42483e310b09381c6",
-          "sha256": "75750b1cfae95edd4c716203e910bff03117ca0b6d1d119f905ae3bc39fc596b"
+          "sha256": "7c4eb4982ccce15574bfd92a57839d389d595e8f45e350e49ba99a17fcc7dcf4"
         },
         {
           "path": "src/generated/player_info_edge.js",
           "model": "PlayerInfo",
           "codec": "edge",
           "fingerprint": "sha256:b87a1c88c5b6e0ddeff880c1b11d61633d4c0cfc7fcd31a10bbea40d6c3fbbcd",
-          "sha256": "b7e490d4e85c2f81fedf8c613a603888a239f0bca43a9744d11985499b84f328"
+          "sha256": "635048fb4eb99798c112a7dbfb2b214c71b4491a76bdb4ea1d6ee2942a04cbb0"
+        },
+        {
+          "path": "src/generated/squad_edge.js",
+          "model": "Squad",
+          "codec": "edge",
+          "fingerprint": "sha256:fac0db8db76fe88ca8bf93fa3bcb489a78af2900a589b9c55fe78e54e8fcba48",
+          "sha256": "cbd34ffc5d2f43acf52fe8d36c74f185db1278a891361806dc71e0fd2f731ae2"
         },
         {
           "path": "src/generated/team_edge.js",
           "model": "Team",
           "codec": "edge",
           "fingerprint": "sha256:f79fa59bf3400d19999deaf42322718ad97dd114c5aa2f616c3536372f548e9b",
-          "sha256": "196d767eef4b3b1f3bd1dd3b49744516dfc937734454da5d0b06dfc402ca1dd1"
+          "sha256": "2709eca563396da432f4ee3f657c62bd11c779e2d819d090e01b9ed9e33459ac"
         }
       ]
     }
@@ -96,17 +112,17 @@
     {
       "path": "src/generated/runtime.js",
       "kind": "runtime",
-      "sha256": "11e5fea52f4d570d36cb0b8a181138c2cb1cfbb1b50f4108335f686ed1a8802d"
+      "sha256": "5d23cd8f9cba261026f616e5bdaaa0161fed28987414619c1b974d21c2988eeb"
     },
     {
       "path": "src/generated/handshake.js",
       "kind": "handshake",
-      "sha256": "2f2c278b752296d618031c3a9c37603ce08d0a87a7161ef17f7b9cf059551a6d"
+      "sha256": "4df885f0710eb447c174bd785e4ba12a5c2613544e831ebdc6ba681b58aed81e"
     },
     {
       "path": "src/generated/net_schema.js",
       "kind": "net_schema",
-      "sha256": "da4e1f98e152429077c5a17b176ea4ee3ef9ccfc8e8606c5870ff02f245c947b"
+      "sha256": "bafcc49866104bef25b819b95e75ae3b23e4f473d9fbd11249de4d765849acc3"
     }
   ]
 }

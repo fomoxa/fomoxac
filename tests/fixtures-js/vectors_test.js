@@ -2,13 +2,15 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { Player, Team } from "./src/models/player.js";
+import { Node, Player, Squad, Team } from "./src/models/player.js";
 import { DeviceState } from "./src/models/device_state.js";
 import { EveryPrimitive } from "./src/models/every_primitive.js";
 import { DecodeError, Reader, Writer } from "./src/generated/runtime.js";
 import { PlayerEdgeCodec } from "./src/generated/player_edge.js";
 import { PlayerInfoEdgeCodec } from "./src/generated/player_info_edge.js";
 import { TeamEdgeCodec } from "./src/generated/team_edge.js";
+import { SquadEdgeCodec } from "./src/generated/squad_edge.js";
+import { NodeEdgeCodec } from "./src/generated/node_edge.js";
 import { DeviceStateEdgeCodec } from "./src/generated/device_state_edge.js";
 import { DeviceStateUnityCodec } from "./src/generated/device_state_unity.js";
 import { EveryPrimitiveEdgeCodec } from "./src/generated/every_primitive_edge.js";
@@ -43,6 +45,8 @@ const roundTrips = {
     "DeviceState.unity": roundTrip(DeviceStateUnityCodec, () => new DeviceState()),
     "EveryPrimitive.edge": roundTrip(EveryPrimitiveEdgeCodec, () => new EveryPrimitive()),
     "Team.edge": roundTrip(TeamEdgeCodec, () => new Team()),
+    "Squad.edge": roundTrip(SquadEdgeCodec, () => new Squad()),
+    "Node.edge": roundTrip(NodeEdgeCodec, () => new Node()),
 };
 
 const sharedRoundTrips = {
@@ -51,6 +55,8 @@ const sharedRoundTrips = {
     "DeviceState.unity": sharedRoundTrip(DeviceStateUnityCodec, () => new DeviceState()),
     "EveryPrimitive.edge": sharedRoundTrip(EveryPrimitiveEdgeCodec, () => new EveryPrimitive()),
     "Team.edge": sharedRoundTrip(TeamEdgeCodec, () => new Team()),
+    "Squad.edge": sharedRoundTrip(SquadEdgeCodec, () => new Squad()),
+    "Node.edge": sharedRoundTrip(NodeEdgeCodec, () => new Node()),
 };
 
 const identities = {
@@ -60,6 +66,8 @@ const identities = {
     "DeviceState.unity": DeviceStateUnityCodec,
     "EveryPrimitive.edge": EveryPrimitiveEdgeCodec,
     "Team.edge": TeamEdgeCodec,
+    "Squad.edge": SquadEdgeCodec,
+    "Node.edge": NodeEdgeCodec,
 };
 
 const errorPrefixes = {
@@ -136,6 +144,8 @@ const reusableCodecs = {
     "DeviceState.unity": [DeviceStateUnityCodec, () => new DeviceState()],
     "EveryPrimitive.edge": [EveryPrimitiveEdgeCodec, () => new EveryPrimitive()],
     "Team.edge": [TeamEdgeCodec, () => new Team()],
+    "Squad.edge": [SquadEdgeCodec, () => new Squad()],
+    "Node.edge": [NodeEdgeCodec, () => new Node()],
 };
 
 function heldObjects(value) {
@@ -204,6 +214,34 @@ for (const order of [vectors.accept, [...vectors.accept].reverse()]) {
     } catch (error) {
         check(error instanceof DecodeError && invalid.position === 0, "readString(current) rejects invalid UTF-8 and leaves the cursor");
     }
+}
+
+function nodeChain(depth) {
+    let node = new Node();
+    for (let level = 0; level < depth; level++) {
+        const parent = new Node();
+        parent.Children = [node];
+        node = parent;
+    }
+    return node;
+}
+
+function encodeRefuses(writer, value) {
+    try {
+        NodeEdgeCodec.encode(writer, value);
+        return false;
+    } catch (error) {
+        return error instanceof RangeError && error.message.startsWith("fomoxa:");
+    }
+}
+
+{
+    const writer = new Writer();
+    check(!encodeRefuses(writer, nodeChain(64)) && writer.length === 260, "the encoder refused 64 nested levels");
+    writer.clear();
+    check(encodeRefuses(writer, nodeChain(65)), "the encoder wrote 65 nested levels");
+    writer.clear();
+    check(!encodeRefuses(writer, nodeChain(64)), "clear did not clear the depth of a refused encode");
 }
 
 function fingerprint64(tagged) {

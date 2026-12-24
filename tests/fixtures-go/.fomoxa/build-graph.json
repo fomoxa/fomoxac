@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generator": "fomoxac 0.2.3",
+  "generator": "fomoxac 0.2.4",
   "schema_fingerprint": "sha256:34446be0352710248876112e19ace1e99d4fe72c5c3447bf9732c7f6bc80d5b6",
   "sha256_of": "each file with its `// generated-at:` line emptied, so an unchanged schema keeps an unchanged digest",
   "sources": {
@@ -16,28 +16,28 @@
           "model": "Player",
           "codec": "edge",
           "fingerprint": "sha256:19d8f679a9bb419fad6a11350c111bf9616b8f2e3bf281fb5c9be837216ca2fa",
-          "sha256": "c78cc5b282bb93b8a10a5e89c8850195a97ec4b712ebd1bb9265257170d4be77"
+          "sha256": "374c6a0af15e36f690e1950cbf697f9b977c7e808df74c375e5bb0e147ed7d81"
         },
         {
           "path": "src/generated/player_unity.go",
           "model": "Player",
           "codec": "unity",
           "fingerprint": "sha256:3a09927a6d1a81f17c7ca42ee0bd208ad552c9b688495fa42483e310b09381c6",
-          "sha256": "11527cbb65c4a116bdf6c1e3dd6edb08fa54f4461eae97da150e7de400e4c10d"
+          "sha256": "f96b28817cab2ce6bbd441d38b05fd3b1ae583bec4552b41e12beed8296d6935"
         },
         {
           "path": "src/generated/player_info_edge.go",
           "model": "PlayerInfo",
           "codec": "edge",
           "fingerprint": "sha256:b87a1c88c5b6e0ddeff880c1b11d61633d4c0cfc7fcd31a10bbea40d6c3fbbcd",
-          "sha256": "e9cd192e67978d24794af0ebda633a7ca8124e9c99f3ef3571d7b90f9bd7c49e"
+          "sha256": "5d5546d3f5b5b15c9a230320ed3d413a4cd96de37183e5d5cee840b875505b4b"
         },
         {
           "path": "src/generated/team_edge.go",
           "model": "Team",
           "codec": "edge",
           "fingerprint": "sha256:f79fa59bf3400d19999deaf42322718ad97dd114c5aa2f616c3536372f548e9b",
-          "sha256": "e3fb61873db06ca116904443793222acbecc59853e85ee327af4f033635ac17c"
+          "sha256": "88a3553ba5fe1679e9b1e2ab39cd122815c2a80c9362608aa290209df3919490"
         }
       ]
     }
@@ -46,12 +46,12 @@
     {
       "path": "src/generated/runtime.go",
       "kind": "runtime",
-      "sha256": "9dc47cc583739b522c819bbb10e5520e2cfc94eb6e01d5870365761a67aca48f"
+      "sha256": "255e050359c54f3858de6409e69052ea254ff5fa09f187756c3abcd3874751e8"
     },
     {
       "path": "src/generated/handshake.go",
       "kind": "handshake",
-      "sha256": "dab4f8b6c446c05841565a72dc0f7575db13dc7af0ab95d4139acefbacaf2ca3"
+      "sha256": "bc9b0e065f8186b883348e0eb39e1776dd3de21a3efa7c24046f2f52d0cb2ad4"
     }
   ]
 }

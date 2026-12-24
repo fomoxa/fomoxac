@@ -1,13 +1,15 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-import { Player, Team } from "./src/models/player";
+import { Node, Player, Squad, Team } from "./src/models/player";
 import { DeviceState } from "./src/models/device_state";
 import { EveryPrimitive } from "./src/models/every_primitive";
 import { DecodeError, Reader, Writer } from "./src/generated/runtime";
 import { PlayerEdgeCodec } from "./src/generated/player_edge";
 import { PlayerInfoEdgeCodec } from "./src/generated/player_info_edge";
 import { TeamEdgeCodec } from "./src/generated/team_edge";
+import { SquadEdgeCodec } from "./src/generated/squad_edge";
+import { NodeEdgeCodec } from "./src/generated/node_edge";
 import { DeviceStateEdgeCodec } from "./src/generated/device_state_edge";
 import { DeviceStateUnityCodec } from "./src/generated/device_state_unity";
 import { EveryPrimitiveEdgeCodec } from "./src/generated/every_primitive_edge";
@@ -57,6 +59,8 @@ const roundTrips: Record<string, (payload: Uint8Array) => Uint8Array> = {
     "DeviceState.unity": roundTrip(DeviceStateUnityCodec, () => new DeviceState()),
     "EveryPrimitive.edge": roundTrip(EveryPrimitiveEdgeCodec, () => new EveryPrimitive()),
     "Team.edge": roundTrip(TeamEdgeCodec, () => new Team()),
+    "Squad.edge": roundTrip(SquadEdgeCodec, () => new Squad()),
+    "Node.edge": roundTrip(NodeEdgeCodec, () => new Node()),
 };
 
 const sharedRoundTrips: Record<string, (payload: Uint8Array) => Uint8Array> = {
@@ -65,6 +69,8 @@ const sharedRoundTrips: Record<string, (payload: Uint8Array) => Uint8Array> = {
     "DeviceState.unity": sharedRoundTrip(DeviceStateUnityCodec, () => new DeviceState()),
     "EveryPrimitive.edge": sharedRoundTrip(EveryPrimitiveEdgeCodec, () => new EveryPrimitive()),
     "Team.edge": sharedRoundTrip(TeamEdgeCodec, () => new Team()),
+    "Squad.edge": sharedRoundTrip(SquadEdgeCodec, () => new Squad()),
+    "Node.edge": sharedRoundTrip(NodeEdgeCodec, () => new Node()),
 };
 
 const identities: Record<string, { MESSAGE_ID: number; FINGERPRINT: bigint }> = {
@@ -74,6 +80,8 @@ const identities: Record<string, { MESSAGE_ID: number; FINGERPRINT: bigint }> = 
     "DeviceState.unity": DeviceStateUnityCodec,
     "EveryPrimitive.edge": EveryPrimitiveEdgeCodec,
     "Team.edge": TeamEdgeCodec,
+    "Squad.edge": SquadEdgeCodec,
+    "Node.edge": NodeEdgeCodec,
 };
 
 const errorPrefixes: Record<string, string> = {
@@ -150,6 +158,8 @@ const reusableCodecs: Record<string, [Codec<object>, () => object]> = {
     "DeviceState.unity": [DeviceStateUnityCodec as Codec<object>, () => new DeviceState()],
     "EveryPrimitive.edge": [EveryPrimitiveEdgeCodec as Codec<object>, () => new EveryPrimitive()],
     "Team.edge": [TeamEdgeCodec as Codec<object>, () => new Team()],
+    "Squad.edge": [SquadEdgeCodec as Codec<object>, () => new Squad()],
+    "Node.edge": [NodeEdgeCodec as Codec<object>, () => new Node()],
 };
 
 function heldObjects(value: object): object[] {
@@ -219,6 +229,34 @@ for (const order of [accepts, [...accepts].reverse()]) {
     } catch (error) {
         check(error instanceof DecodeError && invalid.position === 0, "readString(current) rejects invalid UTF-8 and leaves the cursor");
     }
+}
+
+function nodeChain(depth: number): Node {
+    let node = new Node();
+    for (let level = 0; level < depth; level++) {
+        const parent = new Node();
+        parent.Children = [node];
+        node = parent;
+    }
+    return node;
+}
+
+function encodeRefuses(writer: Writer, value: Node): boolean {
+    try {
+        NodeEdgeCodec.encode(writer, value);
+        return false;
+    } catch (error) {
+        return error instanceof RangeError && error.message.startsWith("fomoxa:");
+    }
+}
+
+{
+    const writer = new Writer();
+    check(!encodeRefuses(writer, nodeChain(64)) && writer.length === 260, "the encoder refused 64 nested levels");
+    writer.clear();
+    check(encodeRefuses(writer, nodeChain(65)), "the encoder wrote 65 nested levels");
+    writer.clear();
+    check(!encodeRefuses(writer, nodeChain(64)), "clear did not clear the depth of a refused encode");
 }
 
 function fingerprint64(tagged: string): bigint {

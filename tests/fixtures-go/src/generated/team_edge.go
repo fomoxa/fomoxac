@@ -4,8 +4,8 @@
 // model: Team
 // codec: edge
 // fingerprint: sha256:f79fa59bf3400d19999deaf42322718ad97dd114c5aa2f616c3536372f548e9b
-// fomoxac-version: 0.2.3
-// generated-at: 2026-10-30T06:51:28Z
+// fomoxac-version: 0.2.4
+// generated-at: 2026-12-24T08:18:09Z
 
 package generated
 
@@ -55,19 +55,21 @@ func (TeamEdgeCodec) Encode(w *Writer, value *models.Team) {
 // Fields this codec does not carry are left as they were, which is what lets one
 // model be split across several codecs.
 //
-// A field the stream ended before takes its zero value (RFC-0002 §9.1); a field
+// In the outermost model, a field the stream ended before takes its zero value (RFC-0002 §9.1); a field
 // the stream ended inside is an error. Bytes left over after the last field
 // belong to a newer writer's model and are ignored.
 func (TeamEdgeCodec) Decode(r *Reader, value *models.Team) error {
 	var err error
 
+	captainOuter := r.EnterNested()
 	err = (PlayerInfoEdgeCodec{}).Decode(r, &value.Captain)
 	if err != nil {
 		return err
 	}
+	r.LeaveNested(captainOuter)
 	var tagsCount int
 	if !r.FieldAbsent() {
-		tagsCount, err = r.ReadArrayCount()
+		tagsCount, err = r.ReadArrayCount(4)
 		if err != nil {
 			return err
 		}
@@ -76,8 +78,8 @@ func (TeamEdgeCodec) Decode(r *Reader, value *models.Team) error {
 	if len(tagsElements) > tagsCount {
 		tagsElements = tagsElements[:tagsCount]
 	}
-	if cap(tagsElements) < tagsCount {
-		grown := make([]string, len(tagsElements), fomoxaPreallocate(tagsCount))
+	if capacity := fomoxaPreallocate(tagsCount, 4096); cap(tagsElements) < capacity {
+		grown := make([]string, len(tagsElements), capacity)
 		copy(grown, tagsElements)
 		tagsElements = grown
 	}
@@ -94,7 +96,7 @@ func (TeamEdgeCodec) Decode(r *Reader, value *models.Team) error {
 	value.Tags = tagsElements
 	var scoresCount int
 	if !r.FieldAbsent() {
-		scoresCount, err = r.ReadArrayCount()
+		scoresCount, err = r.ReadArrayCount(4)
 		if err != nil {
 			return err
 		}
@@ -103,8 +105,8 @@ func (TeamEdgeCodec) Decode(r *Reader, value *models.Team) error {
 	if len(scoresElements) > scoresCount {
 		scoresElements = scoresElements[:scoresCount]
 	}
-	if cap(scoresElements) < scoresCount {
-		grown := make([]uint32, len(scoresElements), fomoxaPreallocate(scoresCount))
+	if capacity := fomoxaPreallocate(scoresCount, 4096); cap(scoresElements) < capacity {
+		grown := make([]uint32, len(scoresElements), capacity)
 		copy(grown, scoresElements)
 		scoresElements = grown
 	}
@@ -121,7 +123,7 @@ func (TeamEdgeCodec) Decode(r *Reader, value *models.Team) error {
 	value.Scores = scoresElements
 	var rosterCount int
 	if !r.FieldAbsent() {
-		rosterCount, err = r.ReadArrayCount()
+		rosterCount, err = r.ReadArrayCount(4)
 		if err != nil {
 			return err
 		}
@@ -130,11 +132,12 @@ func (TeamEdgeCodec) Decode(r *Reader, value *models.Team) error {
 	if len(rosterElements) > rosterCount {
 		rosterElements = rosterElements[:rosterCount]
 	}
-	if cap(rosterElements) < rosterCount {
-		grown := make([]models.PlayerInfo, len(rosterElements), fomoxaPreallocate(rosterCount))
+	if capacity := fomoxaPreallocate(rosterCount, 4096); cap(rosterElements) < capacity {
+		grown := make([]models.PlayerInfo, len(rosterElements), capacity)
 		copy(grown, rosterElements)
 		rosterElements = grown
 	}
+	rosterOuter := r.EnterNested()
 	for i := 0; i < rosterCount; i++ {
 		if i == len(rosterElements) {
 			var element models.PlayerInfo
@@ -145,6 +148,7 @@ func (TeamEdgeCodec) Decode(r *Reader, value *models.Team) error {
 			return err
 		}
 	}
+	r.LeaveNested(rosterOuter)
 	value.Roster = rosterElements
 	return nil
 }

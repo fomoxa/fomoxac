@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "generator": "fomoxac 0.2.3",
-  "fingerprint": "sha256:613186f60497e44945aa20d676394447395594490ca193417f162e855cb11ad2",
-  "fingerprint_u64": "0x613186F60497E449",
+  "generator": "fomoxac 0.2.4",
+  "fingerprint": "sha256:d0634b8f411da2cab9aa9aa6e70103fd2bb620b0eea75fb9fc8c1b82bf2d5c7a",
+  "fingerprint_u64": "0xD0634B8F411DA2CA",
   "models": {
     "DeviceState": {
       "source": "src/models/models.h",
@@ -280,6 +280,41 @@
         }
       }
     },
+    "Node": {
+      "source": "src/models/models.h",
+      "fingerprint": "sha256:596b6df9b8f897a95c421525060387a84e3885aa45347107cc6d7a46011b02a5",
+      "codecs": [
+        "edge"
+      ],
+      "fields": [
+        {
+          "name": "Children",
+          "type": "Array<Node>",
+          "codecs": [
+            "edge"
+          ]
+        }
+      ],
+      "messages": {
+        "edge": {
+          "id": "0x7BFC5F9F",
+          "fingerprint": "sha256:faf63f5344f9bbd3f084c2f952edd2512eb96fd73e083dd8623545158991b63e",
+          "fingerprint_u64": "0xFAF63F5344F9BBD3",
+          "prefixes": [
+            "sha256:faf63f5344f9bbd3f084c2f952edd2512eb96fd73e083dd8623545158991b63e"
+          ],
+          "prefixes_u64": [
+            "0xFAF63F5344F9BBD3"
+          ],
+          "fields": [
+            {
+              "name": "Children",
+              "type": "Array<Node>"
+            }
+          ]
+        }
+      }
+    },
     "Player": {
       "source": "src/models/models.h",
       "fingerprint": "sha256:ba355f0228d362801dcf6937b50a61200edd44ab439a9d3a5e8b15a2383b387b",
@@ -370,6 +405,67 @@
           "fields": [
             {
               "name": "Level",
+              "type": "u32"
+            }
+          ]
+        }
+      }
+    },
+    "Squad": {
+      "source": "src/models/models.h",
+      "fingerprint": "sha256:3e8ee7dba2f8277a14d7bf0b2bf96c843ea767a6ec36462b047ede29e529132d",
+      "codecs": [
+        "edge"
+      ],
+      "fields": [
+        {
+          "name": "Leader",
+          "type": "Player",
+          "codecs": [
+            "edge"
+          ]
+        },
+        {
+          "name": "Members",
+          "type": "Array<Player>",
+          "codecs": [
+            "edge"
+          ]
+        },
+        {
+          "name": "Score",
+          "type": "u32",
+          "codecs": [
+            "edge"
+          ]
+        }
+      ],
+      "messages": {
+        "edge": {
+          "id": "0x2D436E34",
+          "fingerprint": "sha256:fac0db8db76fe88ca8bf93fa3bcb489a78af2900a589b9c55fe78e54e8fcba48",
+          "fingerprint_u64": "0xFAC0DB8DB76FE88C",
+          "prefixes": [
+            "sha256:dca3cde803e16cec2860d3fc44f242a122a755e0c5fddc989d606559a630111e",
+            "sha256:af918d5619c8089978731c965b80dd459779f6fa6930cab0a3c621e140092c69",
+            "sha256:fac0db8db76fe88ca8bf93fa3bcb489a78af2900a589b9c55fe78e54e8fcba48"
+          ],
+          "prefixes_u64": [
+            "0xDCA3CDE803E16CEC",
+            "0xAF918D5619C80899",
+            "0xFAC0DB8DB76FE88C"
+          ],
+          "fields": [
+            {
+              "name": "Leader",
+              "type": "Player"
+            },
+            {
+              "name": "Members",
+              "type": "Array<Player>"
+            },
+            {
+              "name": "Score",
               "type": "u32"
             }
           ]

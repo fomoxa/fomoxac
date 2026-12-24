@@ -4,7 +4,7 @@
 
 The crate builds two binaries: `fomoxac` for generation, compatibility checks and CI, and `fomoxa-inspect` for decoding a raw payload against a schema while debugging.
 
-Package name: `fomoxac`. Current version: `0.2.3` (see `Cargo.toml`). License: Apache-2.0.
+Package name: `fomoxac`. Current version: `0.2.4` (see `Cargo.toml`). License: Apache-2.0.
 
 The generator and the code it generates have no runtime dependencies. `Cargo.toml` declares no `[dependencies]`. Its one `[dev-dependencies]` entry, `fomoxa-attributes = "0.1.1"`, is used only by the test fixtures, so that `#[network]` and `#[codec(...)]` resolve to defined types when `cargo test` compiles the fixture crate.
 
@@ -14,7 +14,7 @@ The generator and the code it generates have no runtime dependencies. `Cargo.tom
 cargo install fomoxac
 ```
 
-This installs `fomoxac` and `fomoxa-inspect` from crates.io (version `0.2.3`).
+This installs `fomoxac` and `fomoxa-inspect` from crates.io (version `0.2.4`).
 
 To build from a checkout of this repository:
 
@@ -205,6 +205,13 @@ Each version of the example generates exactly two codecs: `…EdgeCodec`, with t
 
 Every backend except Rust rejects `Array<Array<T>>`, a directly nested array, with an error. Flatten the field, or split it across two codecs.
 
+Two shapes are refused at generation time in every backend, because RFC-0002 gives them no valid encoding:
+
+- an array of a model that always encodes to 0 bytes (RFC-0002 §6.1). Send the count as a `u32` instead;
+- a model that contains itself through fields alone (RFC-0002 §5.3). Put an array in between: `Node { children: Array<Node> }` is accepted.
+
+A type `fomoxac` never parsed, such as a hand-written codec for an engine type, enters the fingerprint by name only. Give it a new name whenever its byte layout changes. Under the old name, the handshake accepts a peer that reads those bytes differently.
+
 ## What a run produces
 
 ```text
@@ -355,7 +362,7 @@ The decoder applies the same rules as a generated decoder. A field the stream en
 
 ## Decoding and version skew
 
-A byte stream that ends exactly on a field boundary is valid: the writer used an older model, so the reader's remaining fields are absent and read as zero. A stream that ends inside a field is a truncated packet and an error. A generated decoder asks one question per field:
+A byte stream that ends exactly on a field boundary of the outermost model is valid: the writer used an older model, so the reader's remaining fields are absent and read as zero. A stream that ends inside a field is a truncated packet and an error. A generated decoder asks one question per field:
 
 ```rust
 value.level = if reader.field_absent() { 0u32 } else { reader.read_u32()? };
@@ -363,11 +370,24 @@ value.level = if reader.field_absent() { 0u32 } else { reader.read_u32()? };
 
 | Where the stream ends | Interpretation |
 |---|---|
-| before a field starts | that field, and every field after it, is absent (zero) |
+| before a field of the outermost model starts | that field, and every field after it, is absent (zero) |
+| before a field of a nested model starts | a truncated read, which is an error |
 | partway through a field's bytes | a truncated read, which is an error |
 | after the last known field, with bytes still remaining | trailing bytes belonging to a newer writer's model, which are ignored |
 
-A partial field is never read as zero, so a truncated read always ends in an error and never in a plausible value. Array elements are read strictly: a count of 3 followed by two elements is a truncated array. A nested model applies the same rule at its own level, because its generated codec asks the same absent-or-truncated question of each of its fields.
+A partial field is never read as zero, so a truncated read always ends in an error and never in a plausible value. Array elements are read strictly: a count of 3 followed by two elements is a truncated array.
+
+Only the outermost model of a message can gain or lose trailing fields. A model nested in a field or in an array is written inline with no length, so a reader could not tell where it ends if the two sides disagreed about its fields (RFC-0002 §5.2). Changing it changes the fingerprint of every message that holds it, and the handshake refuses the peer. The same `PlayerEdgeCodec` serves both roles: `Reader` tracks whether it is inside a nested model, and `field_absent()` answers `false` there.
+
+A generated decoder rejects these before it allocates anything for them:
+
+| Input | Error |
+|---|---|
+| a `string` or `bytes` length larger than the bytes left | `LengthOverflow` |
+| an array count larger than the bytes left divided by the smallest size of one element, computed from the schema | `LengthOverflow` |
+| a model nested more than 64 levels deep | `LengthOverflow` |
+
+The encoder refuses the 65th level too: it panics in Rust and Go, throws in C#, C++, TypeScript and JavaScript, and returns `false` in C. Only models that can reach that depth carry the check.
 
 ## Fingerprints
 
@@ -464,6 +484,7 @@ Fomoxa IR  ────┬───────────────→ gener
 | fields reordered | `BREAKING` |
 | a field's wire type changed | `BREAKING` |
 | a field renamed, nothing else | `BREAKING` (the bytes are unchanged, but the fingerprint is not) |
+| any change inside a model that a field or an array holds, including a field appended at its end | `BREAKING` for every message that holds it |
 | a whole message added | `COMPATIBLE` |
 | a whole message removed | `BREAKING` |
 
@@ -542,11 +563,11 @@ A `string` field is read with `ReadString(ref string)`, which compares the incom
 | `ArraySegment<byte>`, `Memory<byte>` | The array behind it is reused from index 0 when it is large enough |
 | `ReadOnlyMemory<byte>` | A slice of the input, with no copy, when the `Reader` was built over a `byte[]`, an `ArraySegment<byte>` or a `ReadOnlyMemory<byte>`. The slice is valid only while that input is. A `Reader` over a span copies the bytes instead |
 
-`Writer.WriteBytes` accepts all of these, and `ReadOnlySpan<byte>` too, so a model that wraps another message can carry its payload as `ReadOnlyMemory<byte>` from one writer's `WrittenMemory` into another writer without allocating. An `Array<T>` field of any type that implements `IEnumerable<T>` and holds a `List<T>` is reused through `ArrayField.Reuse`, and its elements are decoded in place. A new list preallocates at most 4096 elements, the same bound the Rust backend uses.
+`Writer.WriteBytes` accepts all of these, and `ReadOnlySpan<byte>` too, so a model that wraps another message can carry its payload as `ReadOnlyMemory<byte>` from one writer's `WrittenMemory` into another writer without allocating. An `Array<T>` field of any type that implements `IEnumerable<T>` and holds a `List<T>` is reused through `ArrayField.Reuse`, and its elements are decoded in place. A new list preallocates at most 4096 elements, or 64 in an array of a recursive model, the same bounds the Rust backend uses.
 
 ### C++
 
-C++ compiles by translation unit. This backend is header-only: every method is defined inside its `struct` body and is therefore implicitly `inline`, so several `.cpp` files can `#include` a generated header without a separate compilation unit. A model's header is always included by its own source path exactly as `--src` found it (e.g. `src/models/player.hpp`), and the project's include path has to be set up for that. A reference to a namespaced model is always fully qualified from the global namespace (e.g. `::Game::Models::Player`). Every `Reader` read returns its result through an output reference and returns a `DecodeError`, where a default-constructed one means "no error", so this backend works with `-fno-exceptions`. Generated code targets C++17. This project's CI compiles this backend and runs its generated tree through a hand-written smoke test, `tests/fixtures-cpp/smoke_test.cpp`. An array count read from the stream reserves at most 4096 elements, the same bound the Rust backend uses, so a hostile count cannot make `decode` throw `std::length_error` or `std::bad_alloc` before a single element is read. A `std::vector` field is cut or extended in place and its elements, `std::string` and byte vectors included, are decoded into their existing storage. `write_string` takes a `std::string_view`, and `write_bytes` also takes a pointer and a size.
+C++ compiles by translation unit. This backend is header-only: every method is defined inside its `struct` body and is therefore implicitly `inline`, so several `.cpp` files can `#include` a generated header without a separate compilation unit. A model's header is always included by its own source path exactly as `--src` found it (e.g. `src/models/player.hpp`), and the project's include path has to be set up for that. A reference to a namespaced model is always fully qualified from the global namespace (e.g. `::Game::Models::Player`). Every `Reader` read returns its result through an output reference and returns a `DecodeError`, where a default-constructed one means "no error", so this backend works with `-fno-exceptions`. Generated code targets C++17. This project's CI compiles this backend and runs its generated tree through a hand-written smoke test, `tests/fixtures-cpp/smoke_test.cpp`. An array count read from the stream reserves at most 4096 elements, or 64 in an array of a recursive model, the same bounds the Rust backend uses, so a hostile count cannot make `decode` throw `std::length_error` or `std::bad_alloc` before a single element is read. A `std::vector` field is cut or extended in place and its elements, `std::string` and byte vectors included, are decoded into their existing storage. `write_string` takes a `std::string_view`, and `write_bytes` also takes a pointer and a size.
 
 ### C
 

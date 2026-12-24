@@ -188,6 +188,10 @@ another package. Its layout is not visible, so its name is all there is to hash.
 A later schema that does declare it produces a different fingerprint, which is
 correct: it is a different, now-known, contract.
 
+The layout of an `extern` type therefore must not change under the same name.
+Nothing in the fingerprint would move, and the handshake would accept a peer
+that reads those bytes differently. A new layout takes a new name.
+
 `recursive<Name>` terminates expansion when a model is reached that is
 already on the expansion stack (reachable through `Array<T>`), without losing
 the fact that the recursion is there. The stack holds model names, is pushed

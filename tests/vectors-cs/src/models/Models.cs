@@ -127,3 +127,29 @@ public class Team
     [Codec("edge")]
     public List<PlayerInfo> Roster { get; set; } = new List<PlayerInfo>();
 }
+
+[Network]
+[Codec("edge")]
+public class Squad
+{
+    [Network("Player")]
+    [Codec("edge")]
+    public Player Leader { get; set; } = new Player();
+
+    [Network("Array<Player>")]
+    [Codec("edge")]
+    public List<Player> Members { get; set; } = new List<Player>();
+
+    [Network("u32")]
+    [Codec("edge")]
+    public uint Score { get; set; }
+}
+
+[Network]
+[Codec("edge")]
+public class Node
+{
+    [Network("Array<Node>")]
+    [Codec("edge")]
+    public List<Node> Children { get; set; } = new List<Node>();
+}

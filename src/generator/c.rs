@@ -216,11 +216,20 @@ pub fn codec_file(model: &Model, message: &Message, imports: &Imports<'_>) -> St
     out.push_str(&format!(
         "static inline bool {name}_encode(FomoxaWriter *writer, const {model_type} *value) {{\n"
     ));
+    if message.nesting.depth_checked {
+        out.push_str("    if (!fomoxa_writer_check_depth(writer)) return false;\n");
+    }
     if message.fields.is_empty() {
         out.push_str("    (void)writer;\n    (void)value;\n    return true;\n");
     } else {
         for field in &message.fields {
-            encode_field(&mut out, field, &message.codec);
+            if message.counts_depth(&field.ty) {
+                out.push_str("    fomoxa_writer_enter_nested(writer);\n");
+                encode_field(&mut out, field, &message.codec);
+                out.push_str("    fomoxa_writer_leave_nested(writer);\n");
+            } else {
+                encode_field(&mut out, field, &message.codec);
+            }
         }
         out.push_str("    return true;\n");
     }
@@ -232,7 +241,7 @@ pub fn codec_file(model: &Model, message: &Message, imports: &Imports<'_>) -> St
          // Fields this codec does not carry are left as they were, which is what lets one\n\
          // model be split across several codecs.\n\
          //\n\
-         // A field the stream ended before takes its zero value (RFC-0002 SS9.1); a field\n\
+         // In the outermost model, a field the stream ended before takes its zero value (RFC-0002 SS9.1); a field\n\
          // the stream ended inside is an error. Bytes left over after the last field\n\
          // belong to a newer writer's model and are ignored.\n\
          //\n\
@@ -243,11 +252,17 @@ pub fn codec_file(model: &Model, message: &Message, imports: &Imports<'_>) -> St
     out.push_str(&format!(
         "static inline FomoxaDecodeError {name}_decode(FomoxaReader *reader, {model_type} *value) {{\n"
     ));
+    if message.nesting.depth_checked {
+        out.push_str(
+            "    {\n        FomoxaDecodeError error = fomoxa_reader_check_depth(reader);\n        \
+             if (!fomoxa_decode_error_ok(&error)) return error;\n    }\n",
+        );
+    }
     if message.fields.is_empty() {
         out.push_str("    (void)reader;\n    (void)value;\n    return fomoxa_decode_ok();\n");
     } else {
         for field in &message.fields {
-            decode_field(&mut out, field, &message.codec);
+            decode_field(&mut out, field, message);
         }
         out.push_str("    return fomoxa_decode_ok();\n");
     }
@@ -354,20 +369,23 @@ fn encode_scalar(out: &mut String, ty: &WireType, place: &str, codec: &str, pad:
     }
 }
 
-fn decode_field(out: &mut String, field: &Field, codec: &str) {
+fn decode_field(out: &mut String, field: &Field, message: &Message) {
+    let codec = &message.codec;
     let place = format!("value->{}", field.name);
 
     if let Some(name) = as_model(&field.ty) {
         let nested = codec_type_name(name, codec);
         out.push_str(&format!(
-            "    {{\n        FomoxaDecodeError error = {nested}_decode(reader, &{place});\n        \
-             if (!fomoxa_decode_error_ok(&error)) return error;\n    }}\n"
+            "    {{\n        size_t outer = fomoxa_reader_enter_nested(reader);\n        \
+             FomoxaDecodeError error = {nested}_decode(reader, &{place});\n        \
+             if (!fomoxa_decode_error_ok(&error)) return error;\n        \
+             fomoxa_reader_leave_nested(reader, outer);\n    }}\n"
         ));
         return;
     }
 
     if let WireType::Array(element_type) = &field.ty {
-        decode_array_field(out, &place, element_type, codec);
+        decode_array_field(out, &place, element_type, message);
         return;
     }
 
@@ -408,7 +426,9 @@ fn decode_field(out: &mut String, field: &Field, codec: &str) {
     out.push_str("    }\n");
 }
 
-fn decode_array_field(out: &mut String, place: &str, element_type: &WireType, codec: &str) {
+fn decode_array_field(out: &mut String, place: &str, element_type: &WireType, message: &Message) {
+    let nested = as_model(element_type).is_some();
+    let sized = message.minimum_size(element_type) > 0;
     let array_type = array_type_name(element_type);
     let elem_c_type = element_c_type(element_type);
     let elem_pointer = pointer_to(&elem_c_type);
@@ -416,10 +436,11 @@ fn decode_array_field(out: &mut String, place: &str, element_type: &WireType, co
     out.push_str("    {\n");
     out.push_str("        size_t count = 0;\n");
     out.push_str("        if (!fomoxa_reader_field_absent(reader)) {\n");
-    out.push_str(
-        "            FomoxaDecodeError error = fomoxa_reader_read_array_count(reader, \
+    out.push_str(&format!(
+        "            FomoxaDecodeError error = fomoxa_reader_read_array_count(reader, {}, \
          &count);\n            if (!fomoxa_decode_error_ok(&error)) return error;\n",
-    );
+        message.minimum_size(element_type).max(1)
+    ));
     out.push_str("        }\n");
     out.push_str(&format!("        {array_type} *array = &{place};\n"));
     if owns_memory(element_type) {
@@ -442,6 +463,9 @@ fn decode_array_field(out: &mut String, place: &str, element_type: &WireType, co
     out.push_str("            array->items = NULL;\n");
     out.push_str("        }\n");
     out.push_str("        size_t capacity = array->count;\n");
+    if nested {
+        out.push_str("        size_t outer = fomoxa_reader_enter_nested(reader);\n");
+    }
     out.push_str("        for (size_t i = 0; i < count; ++i) {\n");
     out.push_str("            if (i == array->count) {\n");
     out.push_str("                if (i == capacity) {\n");
@@ -472,8 +496,21 @@ fn decode_array_field(out: &mut String, place: &str, element_type: &WireType, co
     ));
     out.push_str("                array->count = i + 1;\n");
     out.push_str("            }\n");
-    decode_element_into(out, element_type, "array->items[i]", codec);
+    if !sized {
+        out.push_str("            size_t start = reader->pos;\n");
+    }
+    decode_element_into(out, element_type, "array->items[i]", &message.codec);
+    if !sized {
+        out.push_str(
+            "            {\n                FomoxaDecodeError error = \
+             fomoxa_reader_check_element(reader, start);\n                \
+             if (!fomoxa_decode_error_ok(&error)) return error;\n            }\n",
+        );
+    }
     out.push_str("        }\n");
+    if nested {
+        out.push_str("        fomoxa_reader_leave_nested(reader, outer);\n");
+    }
     out.push_str("    }\n");
 }
 
@@ -808,6 +845,19 @@ mod tests {
                 locations: &locations,
             },
         )
+    }
+
+    #[test]
+    fn an_element_of_unknown_size_is_checked_after_it_is_read() {
+        let text = generated(&[("Places", "Array<Vector3>")]);
+        assert!(
+            text.contains("fomoxa_reader_read_array_count(reader, 1,"),
+            "{text}"
+        );
+        assert!(
+            text.contains("fomoxa_reader_check_element(reader, start)"),
+            "{text}"
+        );
     }
 
     #[test]

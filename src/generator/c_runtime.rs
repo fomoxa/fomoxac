@@ -127,6 +127,8 @@ static inline void fomoxa_bytes_free(FomoxaBytes *bytes) {
     bytes->len = 0;
 }
 
+#define FOMOXA_MAX_NESTED_DEPTH 64
+
 /* Appends Fomoxa-encoded values to a growable, `malloc`-backed buffer.
  *
  * Every multi-byte value is Little Endian, with no padding, no alignment and
@@ -139,6 +141,7 @@ typedef struct FomoxaWriter {
     unsigned char *data;
     size_t len;
     size_t cap;
+    size_t nested;
 } FomoxaWriter;
 
 /* Initializes an empty writer. Always call this (or `= {0}`) before using
@@ -147,6 +150,7 @@ static inline void fomoxa_writer_init(FomoxaWriter *writer) {
     writer->data = NULL;
     writer->len = 0;
     writer->cap = 0;
+    writer->nested = 0;
 }
 
 /* Releases the writer's buffer and zeroes it, so freeing it twice - or
@@ -156,6 +160,7 @@ static inline void fomoxa_writer_free(FomoxaWriter *writer) {
     writer->data = NULL;
     writer->len = 0;
     writer->cap = 0;
+    writer->nested = 0;
 }
 
 /* Hands the writer's buffer to the caller, who now owns it and must
@@ -164,6 +169,21 @@ static inline void fomoxa_writer_free(FomoxaWriter *writer) {
  * no-op. */
 static inline void fomoxa_writer_reset(FomoxaWriter *writer) {
     writer->len = 0;
+    writer->nested = 0;
+}
+
+static inline void fomoxa_writer_enter_nested(FomoxaWriter *writer) {
+    ++writer->nested;
+}
+
+static inline void fomoxa_writer_leave_nested(FomoxaWriter *writer) {
+    --writer->nested;
+}
+
+/* `false` when the model about to be written is nested more than 64 levels
+ * deep, which the wire format does not allow (RFC-0002 SS5.3). */
+static inline bool fomoxa_writer_check_depth(const FomoxaWriter *writer) {
+    return writer->nested <= FOMOXA_MAX_NESTED_DEPTH;
 }
 
 static inline unsigned char *fomoxa_writer_take(FomoxaWriter *writer, size_t *out_len) {
@@ -172,6 +192,7 @@ static inline unsigned char *fomoxa_writer_take(FomoxaWriter *writer, size_t *ou
     writer->data = NULL;
     writer->len = 0;
     writer->cap = 0;
+    writer->nested = 0;
     return data;
 }
 
@@ -335,6 +356,8 @@ typedef struct FomoxaReader {
     const unsigned char *data;
     size_t size;
     size_t pos;
+    size_t absent_at;
+    size_t nested;
     FomoxaLimits limits;
 } FomoxaReader;
 
@@ -345,6 +368,8 @@ static inline void fomoxa_reader_init(FomoxaReader *reader, const unsigned char 
     reader->data = data;
     reader->size = size;
     reader->pos = 0;
+    reader->absent_at = size;
+    reader->nested = 0;
     reader->limits = limits;
 }
 
@@ -357,20 +382,59 @@ static inline size_t fomoxa_reader_remaining(const FomoxaReader *reader) {
  * A generated decoder calls this at every field boundary, and it is the
  * whole of RFC-0002 SS9.1's first rule:
  *
- *   remaining == 0 at a field boundary
+ *   remaining == 0 at a field boundary of the outermost model
  *     -> the writer's model stopped here; this field and every field after
  *        it are absent, and take their zero value. Not an error.
+ *
+ *   remaining == 0 inside a nested model or an array element
+ *     -> nested models do not evolve (RFC-0002 SS5.2), so the field is not
+ *        absent and reading it is FOMOXA_DECODE_UNEXPECTED_EOF.
  *
  *   remaining > 0 but fewer bytes than the field needs
  *     -> the field started and the stream ran out inside it. That is a
  *        truncated packet: FOMOXA_DECODE_UNEXPECTED_EOF, never a zero. */
 static inline bool fomoxa_reader_field_absent(const FomoxaReader *reader) {
-    return fomoxa_reader_remaining(reader) == 0;
+    return reader->pos == reader->absent_at;
+}
+
+static inline size_t fomoxa_reader_enter_nested(FomoxaReader *reader) {
+    size_t outer = reader->absent_at;
+    if (reader->pos != outer) {
+        reader->absent_at = SIZE_MAX;
+    }
+    ++reader->nested;
+    return outer;
+}
+
+static inline void fomoxa_reader_leave_nested(FomoxaReader *reader, size_t outer) {
+    reader->absent_at = outer;
+    --reader->nested;
 }
 
 static inline FomoxaDecodeError fomoxa_decode_ok(void) {
     FomoxaDecodeError error;
     memset(&error, 0, sizeof(error));
+    return error;
+}
+
+static inline FomoxaDecodeError fomoxa_reader_check_depth(const FomoxaReader *reader) {
+    FomoxaDecodeError error = fomoxa_decode_ok();
+    if (reader->nested > FOMOXA_MAX_NESTED_DEPTH && reader->absent_at == SIZE_MAX) {
+        error.kind = FOMOXA_DECODE_LENGTH_OVERFLOW;
+        error.length = reader->nested;
+        error.limit = FOMOXA_MAX_NESTED_DEPTH;
+    }
+    return error;
+}
+
+static inline FomoxaDecodeError fomoxa_reader_check_element(const FomoxaReader *reader,
+                                                                size_t start) {
+    FomoxaDecodeError error = fomoxa_decode_ok();
+    if (reader->pos == start) {
+        error.kind = FOMOXA_DECODE_LENGTH_OVERFLOW;
+        error.length = 1;
+        error.limit = 0;
+    }
     return error;
 }
 
@@ -588,7 +652,8 @@ static inline bool fomoxa_is_valid_utf8(const unsigned char *data, size_t len) {
     return true;
 }
 
-/* Reads a `u32` length prefix and checks it against `limit`. */
+/* Reads a `u32` length prefix and checks it against `limit` and against the
+ * bytes remaining. */
 static inline FomoxaDecodeError fomoxa_reader_read_len(FomoxaReader *reader, size_t limit,
                                                            size_t *out) {
     size_t start = reader->pos;
@@ -596,6 +661,9 @@ static inline FomoxaDecodeError fomoxa_reader_read_len(FomoxaReader *reader, siz
     FomoxaDecodeError error = fomoxa_reader_read_u32(reader, &len);
     if (!fomoxa_decode_error_ok(&error)) {
         return error;
+    }
+    if (limit > fomoxa_reader_remaining(reader)) {
+        limit = fomoxa_reader_remaining(reader);
     }
     if ((size_t)len > limit) {
         reader->pos = start;
@@ -637,7 +705,6 @@ static inline FomoxaDecodeError fomoxa_reader_read_string(FomoxaReader *reader,
     const unsigned char *bytes = NULL;
     error = fomoxa_reader_take(reader, len, &bytes);
     if (!fomoxa_decode_error_ok(&error)) {
-        reader->pos = start;
         return error;
     }
     if (!fomoxa_is_valid_utf8(bytes, len)) {
@@ -674,7 +741,6 @@ static inline FomoxaDecodeError fomoxa_reader_read_bytes(FomoxaReader *reader,
     const unsigned char *bytes = NULL;
     error = fomoxa_reader_take(reader, len, &bytes);
     if (!fomoxa_decode_error_ok(&error)) {
-        reader->pos = start;
         return error;
     }
 
@@ -708,7 +774,6 @@ static inline FomoxaDecodeError fomoxa_reader_read_string_into(FomoxaReader *rea
     const unsigned char *bytes = NULL;
     error = fomoxa_reader_take(reader, len, &bytes);
     if (!fomoxa_decode_error_ok(&error)) {
-        reader->pos = start;
         return error;
     }
     if (!fomoxa_is_valid_utf8(bytes, len)) {
@@ -746,7 +811,6 @@ static inline FomoxaDecodeError fomoxa_reader_read_bytes_into(FomoxaReader *read
     const unsigned char *bytes = NULL;
     error = fomoxa_reader_take(reader, len, &bytes);
     if (!fomoxa_decode_error_ok(&error)) {
-        reader->pos = start;
         return error;
     }
 
@@ -770,9 +834,28 @@ static inline FomoxaDecodeError fomoxa_reader_read_bytes_into(FomoxaReader *read
 }
 
 /* Reads an `Array<T>`'s element count (RFC-0002 SS6), checked against
- * `limits.max_array_count` before the caller reads a single element. */
+ * `limits.max_array_count` and against the bytes remaining, at
+ * `minimum_size` bytes per element, before the caller reads a single element
+ * (RFC-0002 SS10.1). */
 static inline FomoxaDecodeError fomoxa_reader_read_array_count(FomoxaReader *reader,
+                                                                   size_t minimum_size,
                                                                    size_t *out) {
-    return fomoxa_reader_read_len(reader, reader->limits.max_array_count, out);
+    size_t start = reader->pos;
+    size_t count = 0;
+    FomoxaDecodeError error =
+        fomoxa_reader_read_len(reader, reader->limits.max_array_count, &count);
+    if (!fomoxa_decode_error_ok(&error)) {
+        return error;
+    }
+    size_t left = fomoxa_reader_remaining(reader);
+    if ((uint64_t)count * minimum_size > left) {
+        reader->pos = start;
+        error.kind = FOMOXA_DECODE_LENGTH_OVERFLOW;
+        error.length = count;
+        error.limit = left / minimum_size;
+        return error;
+    }
+    *out = count;
+    return error;
 }
 "####;

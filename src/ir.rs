@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use crate::fingerprint::{self, Fingerprint};
@@ -82,6 +82,17 @@ impl WireType {
         }
     }
 
+    fn fixed_minimum(&self) -> u32 {
+        match self {
+            WireType::Bool | WireType::I8 | WireType::U8 => 1,
+            WireType::I16 | WireType::U16 => 2,
+            WireType::I32 | WireType::U32 | WireType::F32 => 4,
+            WireType::I64 | WireType::U64 | WireType::F64 => 8,
+            WireType::Str | WireType::Bytes | WireType::Array(_) => 4,
+            WireType::Model(_) => 0,
+        }
+    }
+
     pub fn model_name(&self) -> Option<&str> {
         match self {
             WireType::Model(name) => Some(name),
@@ -107,6 +118,45 @@ pub struct Message {
     pub fingerprint: Fingerprint,
     pub prefixes: Vec<Fingerprint>,
     pub fields: Vec<Field>,
+    pub nesting: Nesting,
+}
+
+pub const MAX_NESTED_DEPTH: u32 = 64;
+
+pub const PREALLOCATED_ELEMENTS: u32 = 4096;
+const PREALLOCATED_RECURSIVE_ELEMENTS: u32 = 64;
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Nesting {
+    pub minimums: BTreeMap<String, u32>,
+    pub depth_checked: bool,
+    pub depth_counted: BTreeSet<String>,
+    pub recursive: BTreeSet<String>,
+}
+
+impl Message {
+    pub fn counts_depth(&self, ty: &WireType) -> bool {
+        ty.model_name()
+            .is_some_and(|name| self.nesting.depth_counted.contains(name))
+    }
+
+    pub fn preallocated_elements(&self, element: &WireType) -> u32 {
+        let recursive = element
+            .model_name()
+            .is_some_and(|name| self.nesting.recursive.contains(name));
+        if recursive {
+            PREALLOCATED_RECURSIVE_ELEMENTS
+        } else {
+            PREALLOCATED_ELEMENTS
+        }
+    }
+
+    pub fn minimum_size(&self, ty: &WireType) -> u32 {
+        match ty {
+            WireType::Model(name) => self.nesting.minimums.get(name).copied().unwrap_or(0),
+            other => other.fixed_minimum(),
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -196,6 +246,8 @@ impl Schema {
         check_nested_codecs(&models)?;
         check_duplicate_fields(&models)?;
         check_canonical_field_names(&models)?;
+        check_finite(&models)?;
+        check_array_elements(&models)?;
 
         let resolved = models.clone();
         for model in &mut models {
@@ -219,6 +271,7 @@ impl Schema {
                                 codecs: Vec::new(),
                             })
                             .collect(),
+                        nesting: nesting(model, codec, &resolved),
                         name,
                     }
                 })
@@ -244,6 +297,179 @@ pub fn generator_name() -> String {
 
 fn slashed(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/")
+}
+
+struct ModelSize {
+    minimum: u32,
+    known: bool,
+}
+
+fn model_size(name: &str, codec: &str, models: &[Model], stack: &mut Vec<String>) -> ModelSize {
+    let Some(model) = models.iter().find(|model| model.name == name) else {
+        return ModelSize {
+            minimum: 0,
+            known: false,
+        };
+    };
+    if stack.iter().any(|open| open == name) {
+        return ModelSize {
+            minimum: 0,
+            known: true,
+        };
+    }
+
+    stack.push(name.to_owned());
+    let mut size = ModelSize {
+        minimum: 0,
+        known: true,
+    };
+    for field in model.fields_in(codec) {
+        let field_size = match &field.ty {
+            WireType::Model(nested) => model_size(nested, codec, models, stack),
+            other => ModelSize {
+                minimum: other.fixed_minimum(),
+                known: true,
+            },
+        };
+        size.minimum = size.minimum.saturating_add(field_size.minimum);
+        size.known &= field_size.known;
+    }
+    stack.pop();
+    size
+}
+
+pub(crate) fn nesting(model: &Model, codec: &str, models: &[Model]) -> Nesting {
+    let depths = deepest_occurrences(codec, models);
+    let too_deep = |name: &str| {
+        depths
+            .get(name)
+            .is_some_and(|depth| *depth > MAX_NESTED_DEPTH)
+    };
+
+    Nesting {
+        minimums: nested_minimums(model, codec, models),
+        depth_checked: too_deep(&model.name),
+        depth_counted: model
+            .fields_in(codec)
+            .filter_map(|field| field.ty.model_name())
+            .filter(|name| {
+                reachable(name, codec, models)
+                    .iter()
+                    .any(|held| too_deep(held))
+            })
+            .map(str::to_owned)
+            .collect(),
+        recursive: model
+            .fields_in(codec)
+            .filter_map(|field| field.ty.model_name())
+            .filter(|name| reachable(name, codec, models).contains(model.name.as_str()))
+            .map(str::to_owned)
+            .collect(),
+    }
+}
+
+fn deepest_occurrences<'a>(codec: &str, models: &'a [Model]) -> BTreeMap<&'a str, u32> {
+    let mut depths: BTreeMap<&str, u32> = models
+        .iter()
+        .map(|model| (model.name.as_str(), 0))
+        .collect();
+    let mut settled = false;
+    while !settled {
+        settled = true;
+        for model in models {
+            let nested = (depths[model.name.as_str()] + 1).min(MAX_NESTED_DEPTH + 1);
+            for name in model
+                .fields_in(codec)
+                .filter_map(|field| field.ty.model_name())
+            {
+                if let Some(depth) = depths.get_mut(name).filter(|depth| **depth < nested) {
+                    *depth = nested;
+                    settled = false;
+                }
+            }
+        }
+    }
+    depths
+}
+
+fn reachable<'a>(start: &'a str, codec: &'a str, models: &'a [Model]) -> BTreeSet<&'a str> {
+    let mut found = BTreeSet::new();
+    let mut pending = vec![start];
+    while let Some(name) = pending.pop() {
+        if !found.insert(name) {
+            continue;
+        }
+        if let Some(model) = models.iter().find(|model| model.name == name) {
+            pending.extend(
+                model
+                    .fields_in(codec)
+                    .filter_map(|field| field.ty.model_name()),
+            );
+        }
+    }
+    found
+}
+
+fn check_finite(models: &[Model]) -> Result<(), String> {
+    for model in models {
+        for codec in &model.codecs {
+            let mut found = BTreeSet::new();
+            let mut pending = vec![model];
+            while let Some(holder) = pending.pop() {
+                for field in holder.fields_in(codec) {
+                    let WireType::Model(name) = &field.ty else {
+                        continue;
+                    };
+                    if name == &model.name {
+                        return Err(format!(
+                            "model '{}' field '{}' holds '{name}' inside itself without an array in \
+                             between, so codec '{codec}' could never finish encoding it (RFC-0002 §5.3)",
+                            holder.name, field.name,
+                        ));
+                    }
+                    if found.insert(name) {
+                        pending.extend(models.iter().find(|candidate| &candidate.name == name));
+                    }
+                }
+            }
+        }
+    }
+
+    Ok(())
+}
+
+fn nested_minimums(model: &Model, codec: &str, models: &[Model]) -> BTreeMap<String, u32> {
+    model
+        .fields_in(codec)
+        .filter_map(|field| field.ty.model_name())
+        .map(|name| {
+            let size = model_size(name, codec, models, &mut Vec::new());
+            (name.to_owned(), size.minimum)
+        })
+        .collect()
+}
+
+fn check_array_elements(models: &[Model]) -> Result<(), String> {
+    for model in models {
+        for codec in &model.codecs {
+            for field in model.fields_in(codec) {
+                let (WireType::Array(_), Some(element)) = (&field.ty, field.ty.model_name()) else {
+                    continue;
+                };
+                let size = model_size(element, codec, models, &mut Vec::new());
+                if size.known && size.minimum == 0 {
+                    return Err(format!(
+                        "model '{}' field '{}' is an array of '{element}', which encodes to 0 bytes \
+                         through codec '{codec}' - every array element must occupy at least 1 byte \
+                         (RFC-0002 §6.1); send the count as a u32 instead",
+                        model.name, field.name,
+                    ));
+                }
+            }
+        }
+    }
+
+    Ok(())
 }
 
 fn check_nested_codecs(models: &[Model]) -> Result<(), String> {
@@ -541,5 +767,191 @@ mod tests {
             vec![field("id", "u32", &["edge"]), field("Id", "u32", &[])],
         )])
         .expect("the second field is on no wire");
+    }
+
+    fn nesting_of(schema: &Schema, message: &str) -> super::Nesting {
+        schema.message(message).expect(message).nesting.clone()
+    }
+
+    #[test]
+    fn a_minimum_size_adds_up_the_nested_fields() {
+        let schema = Schema::build(&[
+            model(
+                "Item",
+                &["edge", "unity"],
+                vec![
+                    field("id", "u32", &["edge", "unity"]),
+                    field("name", "string", &["edge"]),
+                    field("kind", "u8", &["edge"]),
+                ],
+            ),
+            model(
+                "Bag",
+                &["edge", "unity"],
+                vec![
+                    field("items", "Array<Item>", &["edge", "unity"]),
+                    field("tags", "Array<u64>", &["edge"]),
+                    field("place", "Vector3", &["edge"]),
+                ],
+            ),
+        ])
+        .expect("build");
+
+        let edge = schema.message("Bag.edge").expect("Bag.edge");
+        let unity = schema.message("Bag.unity").expect("Bag.unity");
+        assert_eq!(edge.minimum_size(&WireType::Model("Item".to_owned())), 9);
+        assert_eq!(unity.minimum_size(&WireType::Model("Item".to_owned())), 4);
+        assert_eq!(edge.minimum_size(&WireType::Model("Vector3".to_owned())), 0);
+        assert_eq!(edge.minimum_size(&WireType::U64), 8);
+        assert_eq!(
+            edge.minimum_size(&WireType::Array(Box::new(WireType::U8))),
+            4
+        );
+    }
+
+    #[test]
+    fn an_array_of_a_model_that_encodes_to_nothing_is_refused() {
+        for element in ["Array<Empty>", "Array<Array<Empty>>", "Array<Shell>"] {
+            let problem = Schema::build(&[
+                model("Empty", &["edge"], vec![field("local", "u32", &[])]),
+                model("Shell", &["edge"], vec![field("inner", "Empty", &["edge"])]),
+                model("Bag", &["edge"], vec![field("items", element, &["edge"])]),
+            ])
+            .expect_err(element);
+            assert!(problem.contains("encodes to 0 bytes"), "{problem}");
+            assert!(problem.contains("'Bag' field 'items'"), "{problem}");
+        }
+
+        Schema::build(&[
+            model(
+                "Shell",
+                &["edge"],
+                vec![field("inner", "Vector3", &["edge"])],
+            ),
+            model(
+                "Bag",
+                &["edge"],
+                vec![field("items", "Array<Shell>", &["edge"])],
+            ),
+        ])
+        .expect("the size of Vector3 is unknown here, so the decoder checks it");
+    }
+
+    #[test]
+    fn a_model_that_holds_itself_without_an_array_is_refused() {
+        let direct = Schema::build(&[model(
+            "Node",
+            &["edge"],
+            vec![field("next", "Node", &["edge"])],
+        )])
+        .expect_err("direct");
+        assert!(direct.contains("'Node' field 'next'"), "{direct}");
+
+        let mutual = Schema::build(&[
+            model("Left", &["edge"], vec![field("right", "Right", &["edge"])]),
+            model("Right", &["edge"], vec![field("left", "Left", &["edge"])]),
+        ])
+        .expect_err("mutual");
+        assert!(mutual.contains("could never finish encoding"), "{mutual}");
+
+        Schema::build(&[
+            model("Left", &["edge"], vec![field("right", "Right", &["edge"])]),
+            model(
+                "Right",
+                &["edge"],
+                vec![field("left", "Array<Left>", &["edge"])],
+            ),
+        ])
+        .expect("an array in between can be empty");
+    }
+
+    #[test]
+    fn only_models_that_can_pass_the_depth_limit_check_it() {
+        let schema = Schema::build(&[
+            model(
+                "Tree",
+                &["edge"],
+                vec![
+                    field("root", "Node", &["edge"]),
+                    field("info", "Info", &["edge"]),
+                ],
+            ),
+            model(
+                "Node",
+                &["edge"],
+                vec![
+                    field("children", "Array<Node>", &["edge"]),
+                    field("leaf", "Leaf", &["edge"]),
+                ],
+            ),
+            model("Leaf", &["edge"], vec![field("id", "u32", &["edge"])]),
+            model("Info", &["edge"], vec![field("id", "u32", &["edge"])]),
+        ])
+        .expect("build");
+
+        let tree = nesting_of(&schema, "Tree.edge");
+        assert!(!tree.depth_checked);
+        assert_eq!(Vec::from_iter(&tree.depth_counted), ["Node"]);
+        assert!(nesting_of(&schema, "Node.edge").depth_checked);
+        assert!(nesting_of(&schema, "Leaf.edge").depth_checked);
+        assert!(!nesting_of(&schema, "Info.edge").depth_checked);
+    }
+
+    #[test]
+    fn only_arrays_on_a_recursive_path_preallocate_less() {
+        let schema = Schema::build(&[
+            model(
+                "Tree",
+                &["edge"],
+                vec![field("roots", "Array<Branch>", &["edge"])],
+            ),
+            model(
+                "Branch",
+                &["edge"],
+                vec![
+                    field("twigs", "Array<Twig>", &["edge"]),
+                    field("leaves", "Array<Leaf>", &["edge"]),
+                    field("ids", "Array<u32>", &["edge"]),
+                ],
+            ),
+            model(
+                "Twig",
+                &["edge"],
+                vec![field("branches", "Array<Branch>", &["edge"])],
+            ),
+            model("Leaf", &["edge"], vec![field("id", "u32", &["edge"])]),
+        ])
+        .expect("build");
+        let elements = |message: &str, element: &str| {
+            schema
+                .message(message)
+                .expect(message)
+                .preallocated_elements(&WireType::parse(element).expect(element))
+        };
+
+        assert_eq!(elements("Branch.edge", "Twig"), 64);
+        assert_eq!(elements("Twig.edge", "Branch"), 64);
+        assert_eq!(elements("Branch.edge", "Leaf"), 4096);
+        assert_eq!(elements("Branch.edge", "u32"), 4096);
+        assert_eq!(elements("Tree.edge", "Branch"), 4096);
+    }
+
+    #[test]
+    fn a_long_chain_without_recursion_checks_only_past_the_limit() {
+        let chain: Vec<Model> = (0..=65)
+            .map(|index| {
+                let next = format!("M{}", index + 1);
+                let fields = if index == 65 {
+                    vec![field("id", "u32", &["edge"])]
+                } else {
+                    vec![field("next", &next, &["edge"])]
+                };
+                model(&format!("M{index}"), &["edge"], fields)
+            })
+            .collect();
+        let schema = Schema::build(&chain).expect("build");
+
+        assert!(nesting_of(&schema, "M65.edge").depth_checked);
+        assert!(!nesting_of(&schema, "M64.edge").depth_checked);
     }
 }

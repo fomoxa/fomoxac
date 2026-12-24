@@ -88,6 +88,9 @@ impl Default for Limits {
     }
 }
 
+#[allow(dead_code)]
+const MAX_NESTED_DEPTH: usize = 64;
+
 /// Appends Fomoxa-encoded values to a growable buffer.
 ///
 /// Every multi-byte value is Little Endian, with no padding, no alignment and
@@ -96,18 +99,19 @@ impl Default for Limits {
 #[allow(dead_code)]
 pub struct Writer {
     buf: ::std::vec::Vec<u8>,
+    nested: usize,
 }
 
 #[allow(dead_code)]
 impl Writer {
     /// Creates an empty writer.
     pub fn new() -> Writer {
-        Writer { buf: ::std::vec::Vec::new() }
+        Writer { buf: ::std::vec::Vec::new(), nested: 0 }
     }
 
     /// Creates an empty writer with room for `capacity` bytes.
     pub fn with_capacity(capacity: usize) -> Writer {
-        Writer { buf: ::std::vec::Vec::with_capacity(capacity) }
+        Writer { buf: ::std::vec::Vec::with_capacity(capacity), nested: 0 }
     }
 
     /// The bytes written so far.
@@ -133,6 +137,26 @@ impl Writer {
     /// Discards everything written, keeping the capacity.
     pub fn clear(&mut self) {
         self.buf.clear();
+        self.nested = 0;
+    }
+
+    pub fn enter_nested(&mut self) {
+        self.nested += 1;
+    }
+
+    pub fn leave_nested(&mut self) {
+        self.nested -= 1;
+    }
+
+    /// # Panics
+    ///
+    /// If the model about to be written is nested more than 64 levels deep,
+    /// which the wire format does not allow (RFC-0002 §5.3).
+    pub fn check_depth(&self) {
+        assert!(
+            self.nested <= MAX_NESTED_DEPTH,
+            "fomoxa: a nested model is deeper than 64 levels (RFC-0002 §5.3)"
+        );
     }
 
     /// Writes a `bool` as one byte: `0x00` or `0x01`, never anything else.
@@ -243,6 +267,8 @@ impl Writer {
 pub struct Reader<'a> {
     buf: &'a [u8],
     pos: usize,
+    absent_at: usize,
+    nested: usize,
     limits: Limits,
 }
 
@@ -250,12 +276,12 @@ pub struct Reader<'a> {
 impl<'a> Reader<'a> {
     /// Creates a reader over `buf` with [`Limits::UNLIMITED`].
     pub fn new(buf: &'a [u8]) -> Reader<'a> {
-        Reader { buf, pos: 0, limits: Limits::UNLIMITED }
+        Reader::with_limits(buf, Limits::UNLIMITED)
     }
 
     /// Creates a reader over `buf` with explicit allocation guards.
     pub fn with_limits(buf: &'a [u8], limits: Limits) -> Reader<'a> {
-        Reader { buf, pos: 0, limits }
+        Reader { buf, pos: 0, absent_at: buf.len(), nested: 0, limits }
     }
 
     /// The cursor position, in bytes from the start.
@@ -279,9 +305,13 @@ impl<'a> Reader<'a> {
     /// whole of RFC-0002 §9.1's first rule:
     ///
     /// ```text
-    /// remaining() == 0 at a field boundary
+    /// remaining() == 0 at a field boundary of the outermost model
     ///   → the writer's model stopped here; this field and every field after
     ///     it are absent, and take their zero value. Not an error.
+    ///
+    /// remaining() == 0 inside a nested model or an array element
+    ///   → nested models do not evolve (RFC-0002 §5.2), so the field is not
+    ///     absent and reading it is DecodeError::UnexpectedEof.
     ///
     /// remaining() > 0 but fewer bytes than the field needs
     ///   → the field started and the stream ran out inside it. That is a
@@ -291,7 +321,38 @@ impl<'a> Reader<'a> {
     /// The distinction is the reason this method exists. Treating a partial
     /// field as a zero would hide packet corruption behind a plausible value.
     pub fn field_absent(&self) -> bool {
-        self.remaining() == 0
+        self.pos == self.absent_at
+    }
+
+    pub fn enter_nested(&mut self) -> usize {
+        let outer = self.absent_at;
+        if self.pos != outer {
+            self.absent_at = usize::MAX;
+        }
+        self.nested += 1;
+        outer
+    }
+
+    pub fn leave_nested(&mut self, outer: usize) {
+        self.absent_at = outer;
+        self.nested -= 1;
+    }
+
+    pub fn check_depth(&self) -> ::core::result::Result<(), DecodeError> {
+        if self.nested > MAX_NESTED_DEPTH && self.absent_at == usize::MAX {
+            return ::core::result::Result::Err(DecodeError::LengthOverflow {
+                length: self.nested,
+                limit: MAX_NESTED_DEPTH,
+            });
+        }
+        ::core::result::Result::Ok(())
+    }
+
+    pub fn check_element(&self, start: usize) -> ::core::result::Result<(), DecodeError> {
+        if self.pos == start {
+            return ::core::result::Result::Err(DecodeError::LengthOverflow { length: 1, limit: 0 });
+        }
+        ::core::result::Result::Ok(())
     }
 
     /// The limits this reader enforces.
@@ -383,13 +444,7 @@ impl<'a> Reader<'a> {
         let start = self.pos;
         let len = self.read_len(self.limits.max_string_len)?;
 
-        let bytes = match self.take(len) {
-            ::core::result::Result::Ok(bytes) => bytes,
-            ::core::result::Result::Err(error) => {
-                self.pos = start;
-                return ::core::result::Result::Err(error);
-            }
-        };
+        let bytes = self.take(len)?;
 
         match ::core::str::from_utf8(bytes) {
             ::core::result::Result::Ok(text) => {
@@ -404,18 +459,8 @@ impl<'a> Reader<'a> {
 
     /// Reads a `bytes` blob: a `u32` length, then that many raw bytes.
     pub fn read_bytes(&mut self) -> ::core::result::Result<::std::vec::Vec<u8>, DecodeError> {
-        let start = self.pos;
         let len = self.read_len(self.limits.max_bytes_len)?;
-
-        match self.take(len) {
-            ::core::result::Result::Ok(bytes) => {
-                ::core::result::Result::Ok(::std::vec::Vec::from(bytes))
-            }
-            ::core::result::Result::Err(error) => {
-                self.pos = start;
-                ::core::result::Result::Err(error)
-            }
-        }
+        ::core::result::Result::Ok(::std::vec::Vec::from(self.take(len)?))
     }
 
     pub fn read_string_into(
@@ -425,13 +470,7 @@ impl<'a> Reader<'a> {
         let start = self.pos;
         let len = self.read_len(self.limits.max_string_len)?;
 
-        let bytes = match self.take(len) {
-            ::core::result::Result::Ok(bytes) => bytes,
-            ::core::result::Result::Err(error) => {
-                self.pos = start;
-                return ::core::result::Result::Err(error);
-            }
-        };
+        let bytes = self.take(len)?;
 
         if value.as_bytes() == bytes {
             return ::core::result::Result::Ok(());
@@ -453,32 +492,40 @@ impl<'a> Reader<'a> {
         &mut self,
         value: &mut ::std::vec::Vec<u8>,
     ) -> ::core::result::Result<(), DecodeError> {
-        let start = self.pos;
         let len = self.read_len(self.limits.max_bytes_len)?;
-
-        match self.take(len) {
-            ::core::result::Result::Ok(bytes) => {
-                value.clear();
-                value.extend_from_slice(bytes);
-                ::core::result::Result::Ok(())
-            }
-            ::core::result::Result::Err(error) => {
-                self.pos = start;
-                ::core::result::Result::Err(error)
-            }
-        }
+        let bytes = self.take(len)?;
+        value.clear();
+        value.extend_from_slice(bytes);
+        ::core::result::Result::Ok(())
     }
 
     /// Reads an `Array<T>`'s element count (RFC-0002 §6), checked against
-    /// [`Limits::max_array_count`] before the caller reads a single element.
-    pub fn read_array_count(&mut self) -> ::core::result::Result<usize, DecodeError> {
-        self.read_len(self.limits.max_array_count)
+    /// [`Limits::max_array_count`] and against the bytes remaining, at
+    /// `minimum_size` bytes per element, before the caller reads a single
+    /// element (RFC-0002 §10.1).
+    pub fn read_array_count(
+        &mut self,
+        minimum_size: usize,
+    ) -> ::core::result::Result<usize, DecodeError> {
+        let start = self.pos;
+        let count = self.read_len(self.limits.max_array_count)?;
+        let remaining = self.remaining();
+        if count as u64 * minimum_size as u64 > remaining as u64 {
+            self.pos = start;
+            return ::core::result::Result::Err(DecodeError::LengthOverflow {
+                length: count,
+                limit: remaining / minimum_size,
+            });
+        }
+        ::core::result::Result::Ok(count)
     }
 
-    /// Reads a `u32` length prefix and checks it against `limit`.
+    /// Reads a `u32` length prefix and checks it against `limit` and against
+    /// the bytes remaining.
     fn read_len(&mut self, limit: usize) -> ::core::result::Result<usize, DecodeError> {
         let start = self.pos;
         let len = self.read_u32()? as usize;
+        let limit = limit.min(self.remaining());
         if len > limit {
             self.pos = start;
             return ::core::result::Result::Err(DecodeError::LengthOverflow { length: len, limit });

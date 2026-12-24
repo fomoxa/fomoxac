@@ -4,8 +4,8 @@
 // model: PlayerInfo
 // codec: edge
 // fingerprint: sha256:b87a1c88c5b6e0ddeff880c1b11d61633d4c0cfc7fcd31a10bbea40d6c3fbbcd
-// fomoxac-version: 0.2.3
-// generated-at: 2026-10-30T06:51:28Z
+// fomoxac-version: 0.2.4
+// generated-at: 2026-12-24T07:40:19Z
 
 /**
  * The `edge` codec for {@link PlayerInfo}, generated from its Fomoxa attributes.
@@ -43,7 +43,7 @@ export class PlayerInfoEdgeCodec {
      * Fields this codec does not carry are left as they were, which is what lets
      * one model be split across several codecs.
      *
-     * A field the stream ended before takes its zero value (RFC-0002 §9.1); a field
+     * In the outermost model, a field the stream ended before takes its zero value (RFC-0002 §9.1); a field
      * the stream ended inside throws. Bytes left over after the last field belong to
      * a newer writer's model and are ignored.
      *

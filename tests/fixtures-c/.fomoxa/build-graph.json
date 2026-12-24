@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generator": "fomoxac 0.2.3",
+  "generator": "fomoxac 0.2.4",
   "schema_fingerprint": "sha256:dc96c2791b5567275e61f17c8461008966d75884844d90ce69c90f6bd87d2e3c",
   "sha256_of": "each file with its `// generated-at:` line emptied, so an unchanged schema keeps an unchanged digest",
   "sources": {
@@ -16,28 +16,28 @@
           "model": "Player",
           "codec": "edge",
           "fingerprint": "sha256:01fc1f8d5768cded1cb94f6d37b2f32412b40376e78e3c36ac8a5e70cee183f4",
-          "sha256": "0d0735442605874b7cfbb913d6047bc41ccec001cbe68552b391f28ae4b4a439"
+          "sha256": "f4e75df8f1c33c877431974d272f8fe8f929d1d5ab820f4262e69ee81a98d304"
         },
         {
           "path": "src/generated/player_unity.h",
           "model": "Player",
           "codec": "unity",
           "fingerprint": "sha256:79d7ff966acb367b1accc39e029fc41874e8c605bd5663b6cf66280bde2469c7",
-          "sha256": "1fd78b734b16dce6980784c19d908eef2fcbec03ed6b170bffb236da56be9dd4"
+          "sha256": "bf875d638fb6dc5e0a0ee475c1ac5eea3b66052f3d15172df077290f83176712"
         },
         {
           "path": "src/generated/player_info_edge.h",
           "model": "PlayerInfo",
           "codec": "edge",
           "fingerprint": "sha256:b87a1c88c5b6e0ddeff880c1b11d61633d4c0cfc7fcd31a10bbea40d6c3fbbcd",
-          "sha256": "e02a70319650b998f6040db16e58ddf8da54ef00238988c87e6dac39ac1d8a57"
+          "sha256": "2ea24fb9d9e02b8acdec48f2b73299a2f8bdc6b94beaaa9bb445c9c431504649"
         },
         {
           "path": "src/generated/team_edge.h",
           "model": "Team",
           "codec": "edge",
           "fingerprint": "sha256:f79fa59bf3400d19999deaf42322718ad97dd114c5aa2f616c3536372f548e9b",
-          "sha256": "4dd9b7f7dc7cca12eb168e870464ba110b8eb3c2f250908ed1edaefb9233f4d3"
+          "sha256": "d6294a8b6a3f18114773a59e89d0105687d04705661da93ac09041244989a529"
         }
       ]
     }
@@ -46,17 +46,17 @@
     {
       "path": "src/generated/runtime.h",
       "kind": "runtime",
-      "sha256": "879076f6902bc0be0ca3b47c7ff20394e57659cb93ae50a713bc6fa1cf8b426e"
+      "sha256": "6f7fb0a5c975636baa97cdf8e47a3efa5492bf11a1cab57f48b4943a9543c259"
     },
     {
       "path": "src/generated/arrays.h",
       "kind": "arrays",
-      "sha256": "34899e0e41f7d6627000b4c0a594c0c8a26ed71defd609425675bfc552dd9dbb"
+      "sha256": "0a079a1b84dbd49b2fcb624d6ab6d491e568d55f55130ea56abb9e9ed13bab88"
     },
     {
       "path": "src/generated/handshake.h",
       "kind": "handshake",
-      "sha256": "4145d96553ec0c4698f839763eddde75107c718137e8c90e667db9115f4eb1a5"
+      "sha256": "98ba10d5cee0aa27bcde3f39f0efd65658a0a850db7303f96311e7229113e4fb"
     }
   ]
 }

@@ -58,3 +58,30 @@ export class Team {
     // FOMOXA_CODEC("edge")
     Roster = [];
 }
+
+// A model that is also a message of its own, nested in a field and in an
+// array, with fields after both.
+// FOMOXA_MODEL
+// FOMOXA_CODEC("edge")
+export class Squad {
+    // FOMOXA_FIELD(Player)
+    // FOMOXA_CODEC("edge")
+    Leader = new Player();
+
+    // FOMOXA_FIELD(Array<Player>)
+    // FOMOXA_CODEC("edge")
+    Members = [];
+
+    // FOMOXA_FIELD(u32)
+    // FOMOXA_CODEC("edge")
+    Score = 0;
+}
+
+// A model that contains itself through an array.
+// FOMOXA_MODEL
+// FOMOXA_CODEC("edge")
+export class Node {
+    // FOMOXA_FIELD(Array<Node>)
+    // FOMOXA_CODEC("edge")
+    Children = [];
+}

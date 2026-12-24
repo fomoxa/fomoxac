@@ -3,8 +3,8 @@
 // source: src/models/models.h
 // model: EveryPrimitive
 // fingerprint: sha256:cf954a74f95a1de77c8d1f2c714081bb1d6401eba71eb20037346d13b2e52178
-// fomoxac-version: 0.2.3
-// generated-at: 2026-10-30T06:51:28Z
+// fomoxac-version: 0.2.4
+// generated-at: 2026-12-24T07:40:19Z
 
 #pragma once
 

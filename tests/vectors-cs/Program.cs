@@ -51,6 +51,18 @@ internal static class Program
             Decode = (ref Reader reader, object value) => { var typed = (Team)value; TeamEdgeCodec.Decode(ref reader, ref typed); },
             Encode = (writer, value) => TeamEdgeCodec.Encode(writer, (Team)value),
         },
+        ["Squad.edge"] = new Codec
+        {
+            Create = () => new Squad(),
+            Decode = (ref Reader reader, object value) => { var typed = (Squad)value; SquadEdgeCodec.Decode(ref reader, ref typed); },
+            Encode = (writer, value) => SquadEdgeCodec.Encode(writer, (Squad)value),
+        },
+        ["Node.edge"] = new Codec
+        {
+            Create = () => new Node(),
+            Decode = (ref Reader reader, object value) => { var typed = (Node)value; NodeEdgeCodec.Decode(ref reader, ref typed); },
+            Encode = (writer, value) => NodeEdgeCodec.Encode(writer, (Node)value),
+        },
     };
 
     private static readonly Writer SharedWriter = new Writer(1);
@@ -102,6 +114,24 @@ internal static class Program
             TeamEdgeCodec.Encode(writer, value);
             return writer.ToArray();
         },
+        ["Squad.edge"] = payload =>
+        {
+            var reader = new Reader(payload);
+            var value = new Squad();
+            SquadEdgeCodec.Decode(ref reader, ref value);
+            var writer = new Writer();
+            SquadEdgeCodec.Encode(writer, value);
+            return writer.ToArray();
+        },
+        ["Node.edge"] = payload =>
+        {
+            var reader = new Reader(payload);
+            var value = new Node();
+            NodeEdgeCodec.Decode(ref reader, ref value);
+            var writer = new Writer();
+            NodeEdgeCodec.Encode(writer, value);
+            return writer.ToArray();
+        },
     };
 
     private static readonly Dictionary<string, (uint Id, ulong Fingerprint)> Identities = new Dictionary<string, (uint, ulong)>
@@ -112,6 +142,8 @@ internal static class Program
         ["DeviceState.unity"] = (DeviceStateUnityCodec.MessageId, DeviceStateUnityCodec.Fingerprint),
         ["EveryPrimitive.edge"] = (EveryPrimitiveEdgeCodec.MessageId, EveryPrimitiveEdgeCodec.Fingerprint),
         ["Team.edge"] = (TeamEdgeCodec.MessageId, TeamEdgeCodec.Fingerprint),
+        ["Squad.edge"] = (SquadEdgeCodec.MessageId, SquadEdgeCodec.Fingerprint),
+        ["Node.edge"] = (NodeEdgeCodec.MessageId, NodeEdgeCodec.Fingerprint),
     };
 
     private static readonly Dictionary<string, string> ErrorPrefixes = new Dictionary<string, string>
@@ -148,6 +180,7 @@ internal static class Program
 
         CheckReusedTargets(root.GetProperty("accept"));
         CheckRuntimeViews();
+        CheckEncoderDepth();
 
         CheckNetSchema(root.GetProperty("messages"));
 
@@ -263,8 +296,55 @@ internal static class Program
                 TeamEdgeCodec.Encode(SharedWriter, value);
                 break;
             }
+            case "Squad.edge":
+            {
+                var value = new Squad();
+                SquadEdgeCodec.Decode(ref reader, ref value);
+                SquadEdgeCodec.Encode(SharedWriter, value);
+                break;
+            }
+            case "Node.edge":
+            {
+                var value = new Node();
+                NodeEdgeCodec.Decode(ref reader, ref value);
+                NodeEdgeCodec.Encode(SharedWriter, value);
+                break;
+            }
         }
         Check(SharedWriter.WrittenSpan.SequenceEqual(expected), $"shared writer {name}: {ToHex(SharedWriter.ToArray())}, expected {ToHex(expected)}");
+    }
+
+    private static Node NodeChain(int depth)
+    {
+        var node = new Node();
+        for (int level = 0; level < depth; level++)
+        {
+            node = new Node { Children = { node } };
+        }
+        return node;
+    }
+
+    private static bool EncodeRefuses(Writer writer, Node value)
+    {
+        try
+        {
+            NodeEdgeCodec.Encode(writer, value);
+            return false;
+        }
+        catch (InvalidOperationException)
+        {
+            return true;
+        }
+    }
+
+    private static void CheckEncoderDepth()
+    {
+        var writer = new Writer();
+        Check(!EncodeRefuses(writer, NodeChain(64)) && writer.WrittenSpan.Length == 260, "the encoder refused 64 nested levels");
+        writer.Clear();
+        Check(EncodeRefuses(writer, NodeChain(65)), "the encoder wrote 65 nested levels");
+        writer.Clear();
+        Check(!EncodeRefuses(writer, NodeChain(64)), "Clear did not clear the depth of a refused encode");
     }
 
     private static void CheckReusedTargets(JsonElement accept)

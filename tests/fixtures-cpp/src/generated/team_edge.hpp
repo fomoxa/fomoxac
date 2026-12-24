@@ -4,8 +4,8 @@
 // model: Team
 // codec: edge
 // fingerprint: sha256:f79fa59bf3400d19999deaf42322718ad97dd114c5aa2f616c3536372f548e9b
-// fomoxac-version: 0.2.3
-// generated-at: 2026-10-30T06:51:28Z
+// fomoxac-version: 0.2.4
+// generated-at: 2026-12-24T07:40:19Z
 
 #pragma once
 
@@ -61,15 +61,19 @@ struct TeamEdgeCodec {
     /// Fields this codec does not carry are left as they were, which is what lets one
     /// model be split across several codecs.
     ///
-    /// A field the stream ended before takes its zero value (RFC-0002 §9.1); a field
+    /// In the outermost model, a field the stream ended before takes its zero value (RFC-0002 §9.1); a field
     /// the stream ended inside is an error. Bytes left over after the last field
     /// belong to a newer writer's model and are ignored.
     static DecodeError decode(Reader& reader, ::models::Team& value) {
-        if (DecodeError error = PlayerInfoEdgeCodec::decode(reader, value.Captain); !error.ok()) return error;
+        {
+            std::size_t outer = reader.enter_nested();
+            if (DecodeError error = PlayerInfoEdgeCodec::decode(reader, value.Captain); !error.ok()) return error;
+            reader.leave_nested(outer);
+        }
         {
             std::size_t count = 0;
             if (!reader.field_absent()) {
-                if (DecodeError error = reader.read_array_count(count); !error.ok()) return error;
+                if (DecodeError error = reader.read_array_count(4, count); !error.ok()) return error;
             }
             auto& elements = value.Tags;
             if (elements.size() > count) {
@@ -86,7 +90,7 @@ struct TeamEdgeCodec {
         {
             std::size_t count = 0;
             if (!reader.field_absent()) {
-                if (DecodeError error = reader.read_array_count(count); !error.ok()) return error;
+                if (DecodeError error = reader.read_array_count(4, count); !error.ok()) return error;
             }
             auto& elements = value.Scores;
             if (elements.size() > count) {
@@ -105,19 +109,21 @@ struct TeamEdgeCodec {
         {
             std::size_t count = 0;
             if (!reader.field_absent()) {
-                if (DecodeError error = reader.read_array_count(count); !error.ok()) return error;
+                if (DecodeError error = reader.read_array_count(4, count); !error.ok()) return error;
             }
             auto& elements = value.Roster;
             if (elements.size() > count) {
                 elements.erase(elements.begin() + static_cast<std::ptrdiff_t>(count), elements.end());
             }
             elements.reserve(count < 4096 ? count : 4096);
+            std::size_t outer = reader.enter_nested();
             for (std::size_t i = 0; i < count; ++i) {
                 if (i == elements.size()) {
                     elements.emplace_back();
                 }
                 if (DecodeError error = PlayerInfoEdgeCodec::decode(reader, elements[i]); !error.ok()) return error;
             }
+            reader.leave_nested(outer);
         }
         return DecodeError{};
     }

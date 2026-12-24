@@ -52,3 +52,32 @@ pub struct Team {
     #[codec(edge)]
     pub roster: Vec<PlayerInfo>,
 }
+
+/// A model that is also a message of its own, nested in a field and in an array,
+/// with fields after both.
+#[network]
+#[codec(edge)]
+#[derive(Debug, Default, PartialEq)]
+pub struct Squad {
+    #[network(Player)]
+    #[codec(edge)]
+    pub leader: Player,
+
+    #[network(Array<Player>)]
+    #[codec(edge)]
+    pub members: Vec<Player>,
+
+    #[network(u32)]
+    #[codec(edge)]
+    pub score: u32,
+}
+
+/// A model that contains itself through an array.
+#[network]
+#[codec(edge)]
+#[derive(Debug, Default, PartialEq)]
+pub struct Node {
+    #[network(Array<Node>)]
+    #[codec(edge)]
+    pub children: Vec<Node>,
+}

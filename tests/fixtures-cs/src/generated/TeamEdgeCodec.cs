@@ -5,8 +5,8 @@
 // model: Team
 // codec: edge
 // fingerprint: sha256:f79fa59bf3400d19999deaf42322718ad97dd114c5aa2f616c3536372f548e9b
-// fomoxac-version: 0.2.3
-// generated-at: 2026-10-30T06:51:28Z
+// fomoxac-version: 0.2.4
+// generated-at: 2026-12-24T07:40:19Z
 
 namespace Generated
 {
@@ -59,16 +59,18 @@ public static class TeamEdgeCodec
     /// Fields this codec does not carry are left as they were, which is what lets one
     /// model be split across several codecs.
     ///
-    /// A field the stream ended before takes its zero value (RFC-0002 §9.1); a field
+    /// In the outermost model, a field the stream ended before takes its zero value (RFC-0002 §9.1); a field
     /// the stream ended inside is an error. Bytes left over after the last field
     /// belong to a newer writer's model and are ignored.
     /// </remarks>
     public static void Decode(ref Reader reader, ref Models.Team value)
     {
         var captainValue = value.Captain;
+        int captainValueOuter = reader.EnterNested();
         PlayerInfoEdgeCodec.Decode(ref reader, ref captainValue);
+        reader.LeaveNested(captainValueOuter);
         value.Captain = captainValue;
-        int tagsValueCount = reader.FieldAbsent() ? 0 : reader.ReadArrayCount();
+        int tagsValueCount = reader.FieldAbsent() ? 0 : reader.ReadArrayCount(4);
         var tagsValueList = ArrayField.Reuse(value.Tags, tagsValueCount);
         for (int i = 0; i < tagsValueCount; i++)
         {
@@ -85,7 +87,7 @@ public static class TeamEdgeCodec
         }
         ArrayField.Trim(tagsValueList, tagsValueCount);
         value.Tags = tagsValueList;
-        int scoresValueCount = reader.FieldAbsent() ? 0 : reader.ReadArrayCount();
+        int scoresValueCount = reader.FieldAbsent() ? 0 : reader.ReadArrayCount(4);
         var scoresValueList = ArrayField.Reuse(value.Scores, scoresValueCount);
         for (int i = 0; i < scoresValueCount; i++)
         {
@@ -101,8 +103,9 @@ public static class TeamEdgeCodec
         }
         ArrayField.Trim(scoresValueList, scoresValueCount);
         value.Scores = scoresValueList;
-        int rosterValueCount = reader.FieldAbsent() ? 0 : reader.ReadArrayCount();
+        int rosterValueCount = reader.FieldAbsent() ? 0 : reader.ReadArrayCount(4);
         var rosterValueList = ArrayField.Reuse(value.Roster, rosterValueCount);
+        int rosterValueOuter = reader.EnterNested();
         for (int i = 0; i < rosterValueCount; i++)
         {
             var element = i < rosterValueList.Count ? rosterValueList[i] : new Models.PlayerInfo();
@@ -116,6 +119,7 @@ public static class TeamEdgeCodec
                 rosterValueList.Add(element);
             }
         }
+        reader.LeaveNested(rosterValueOuter);
         ArrayField.Trim(rosterValueList, rosterValueCount);
         value.Roster = rosterValueList;
     }

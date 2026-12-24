@@ -104,6 +104,8 @@ struct Limits {
 ///
 /// Every multi-byte value is Little Endian, with no padding, no alignment and
 /// no metadata between values.
+inline constexpr std::size_t kMaxNestedDepth = 64;
+
 class Writer {
 public:
     Writer() = default;
@@ -124,7 +126,16 @@ public:
     bool empty() const { return buf_.empty(); }
 
     /// Discards everything written, keeping the capacity.
-    void clear() { buf_.clear(); }
+    void clear() {
+        buf_.clear();
+        nested_ = 0;
+    }
+
+    void enter_nested() { ++nested_; }
+
+    void leave_nested() { --nested_; }
+
+    bool too_deep() const { return nested_ > kMaxNestedDepth; }
 
     /// Writes a `bool` as one byte: `0x00` or `0x01`, never anything else.
     void write_bool(bool value) { buf_.push_back(value ? std::uint8_t{1} : std::uint8_t{0}); }
@@ -202,6 +213,7 @@ private:
     }
 
     std::vector<std::uint8_t> buf_;
+    std::size_t nested_ = 0;
 };
 
 /// Reads Fomoxa-encoded values from a borrowed buffer.
@@ -215,12 +227,12 @@ class Reader {
 public:
     /// Creates a reader over `[data, data + size)` with the unlimited
     /// default limits.
-    Reader(const std::uint8_t* data, std::size_t size) : data_(data), size_(size) {}
+    Reader(const std::uint8_t* data, std::size_t size) : data_(data), size_(size), absent_at_(size) {}
 
     /// Creates a reader over `[data, data + size)` with explicit allocation
     /// guards.
     Reader(const std::uint8_t* data, std::size_t size, Limits limits)
-        : data_(data), size_(size), limits_(limits) {}
+        : data_(data), size_(size), absent_at_(size), limits_(limits) {}
 
     /// The cursor position, in bytes from the start.
     std::size_t position() const { return pos_; }
@@ -237,9 +249,13 @@ public:
     /// A generated decoder calls this at every field boundary, and it is the
     /// whole of RFC-0002 §9.1's first rule:
     ///
-    ///   remaining() == 0 at a field boundary
+    ///   remaining() == 0 at a field boundary of the outermost model
     ///     -> the writer's model stopped here; this field and every field
     ///        after it are absent, and take their zero value. Not an error.
+    ///
+    ///   remaining() == 0 inside a nested model or an array element
+    ///     -> nested models do not evolve (RFC-0002 §5.2), so the field is
+    ///        not absent and reading it is DecodeError::Kind::UnexpectedEof.
     ///
     ///   remaining() > 0 but fewer bytes than the field needs
     ///     -> the field started and the stream ran out inside it. That is a
@@ -249,7 +265,39 @@ public:
     /// The distinction is the reason this method exists. Treating a partial
     /// field as a zero would hide packet corruption behind a plausible
     /// value.
-    bool field_absent() const { return remaining() == 0; }
+    bool field_absent() const { return pos_ == absent_at_; }
+
+    std::size_t enter_nested() {
+        std::size_t outer = absent_at_;
+        if (pos_ != outer) absent_at_ = kNeverAbsent;
+        ++nested_;
+        return outer;
+    }
+
+    void leave_nested(std::size_t outer) {
+        absent_at_ = outer;
+        --nested_;
+    }
+
+    DecodeError check_depth() const {
+        DecodeError error;
+        if (nested_ > kMaxNestedDepth && absent_at_ == kNeverAbsent) {
+            error.kind = DecodeError::Kind::LengthOverflow;
+            error.length = nested_;
+            error.limit = kMaxNestedDepth;
+        }
+        return error;
+    }
+
+    DecodeError check_element(std::size_t start) const {
+        DecodeError error;
+        if (pos_ == start) {
+            error.kind = DecodeError::Kind::LengthOverflow;
+            error.length = 1;
+            error.limit = 0;
+        }
+        return error;
+    }
 
     /// The limits this reader enforces.
     Limits limits() const { return limits_; }
@@ -360,10 +408,7 @@ public:
         if (DecodeError error = read_len(limits_.max_string_len, len); !error.ok()) return error;
 
         const std::uint8_t* bytes = nullptr;
-        if (DecodeError error = take(len, bytes); !error.ok()) {
-            pos_ = start;
-            return error;
-        }
+        if (DecodeError error = take(len, bytes); !error.ok()) return error;
         if (!is_valid_utf8(bytes, len)) {
             pos_ = start;
             DecodeError error;
@@ -376,31 +421,44 @@ public:
 
     /// Reads a `bytes` blob: a `u32` length, then that many raw bytes.
     DecodeError read_bytes(std::vector<std::uint8_t>& out) {
-        std::size_t start = pos_;
         std::size_t len = 0;
         if (DecodeError error = read_len(limits_.max_bytes_len, len); !error.ok()) return error;
 
         const std::uint8_t* bytes = nullptr;
-        if (DecodeError error = take(len, bytes); !error.ok()) {
-            pos_ = start;
-            return error;
-        }
+        if (DecodeError error = take(len, bytes); !error.ok()) return error;
         out.assign(bytes, bytes + len);
         return DecodeError{};
     }
 
     /// Reads an `Array<T>`'s element count (RFC-0002 §6), checked against
-    /// `Limits::max_array_count` before the caller reads a single element.
-    DecodeError read_array_count(std::size_t& out) {
-        return read_len(limits_.max_array_count, out);
+    /// `Limits::max_array_count` and against the bytes remaining, at
+    /// `minimum_size` bytes per element, before the caller reads a single
+    /// element (RFC-0002 §10.1).
+    DecodeError read_array_count(std::size_t minimum_size, std::size_t& out) {
+        std::size_t start = pos_;
+        std::size_t count = 0;
+        if (DecodeError error = read_len(limits_.max_array_count, count); !error.ok()) return error;
+        std::size_t left = remaining();
+        if (static_cast<std::uint64_t>(count) * minimum_size > left) {
+            pos_ = start;
+            DecodeError error;
+            error.kind = DecodeError::Kind::LengthOverflow;
+            error.length = count;
+            error.limit = left / minimum_size;
+            return error;
+        }
+        out = count;
+        return DecodeError{};
     }
 
 private:
-    /// Reads a `u32` length prefix and checks it against `limit`.
+    /// Reads a `u32` length prefix and checks it against `limit` and against
+    /// the bytes remaining.
     DecodeError read_len(std::size_t limit, std::size_t& out) {
         std::size_t start = pos_;
         std::uint32_t len = 0;
         if (DecodeError error = read_u32(len); !error.ok()) return error;
+        if (limit > remaining()) limit = remaining();
         if (static_cast<std::size_t>(len) > limit) {
             pos_ = start;
             DecodeError error;
@@ -473,9 +531,13 @@ private:
         return true;
     }
 
+    static constexpr std::size_t kNeverAbsent = static_cast<std::size_t>(-1);
+
     const std::uint8_t* data_ = nullptr;
     std::size_t size_ = 0;
     std::size_t pos_ = 0;
+    std::size_t absent_at_ = 0;
+    std::size_t nested_ = 0;
     Limits limits_{};
 };
 "####;

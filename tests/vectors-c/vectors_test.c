@@ -12,7 +12,11 @@
 #include "src/generated/net_schema.h"
 #include "src/generated/player_info_edge.h"
 #include "src/generated/team_edge.h"
+#include "src/generated/squad_edge.h"
+#include "src/generated/node_edge.h"
 #include "src/generated/team_fomoxa.h"
+#include "src/generated/squad_fomoxa.h"
+#include "src/generated/node_fomoxa.h"
 
 #define LINE_CAPACITY 4096
 #define BYTES_CAPACITY 2048
@@ -40,12 +44,16 @@ DEFINE_ROUND_TRIP(device_state_edge, DeviceState, DeviceStateEdgeCodec)
 DEFINE_ROUND_TRIP(device_state_unity, DeviceState, DeviceStateUnityCodec)
 DEFINE_ROUND_TRIP(every_primitive_edge, EveryPrimitive, EveryPrimitiveEdgeCodec)
 DEFINE_ROUND_TRIP(team_edge, Team, TeamEdgeCodec)
+DEFINE_ROUND_TRIP(squad_edge, Squad, SquadEdgeCodec)
+DEFINE_ROUND_TRIP(node_edge, Node, NodeEdgeCodec)
 
 static struct Player held_player;
 static struct DeviceState held_device_state_edge;
 static struct DeviceState held_device_state_unity;
 static struct EveryPrimitive held_every_primitive;
 static struct Team held_team;
+static struct Squad held_squad;
+static struct Node held_node;
 
 #define DEFINE_REUSED_ROUND_TRIP(function, Codec, held)                                  \
     static FomoxaDecodeError function(const unsigned char *payload, size_t size,         \
@@ -65,6 +73,8 @@ DEFINE_REUSED_ROUND_TRIP(reused_device_state_edge, DeviceStateEdgeCodec, held_de
 DEFINE_REUSED_ROUND_TRIP(reused_device_state_unity, DeviceStateUnityCodec, held_device_state_unity)
 DEFINE_REUSED_ROUND_TRIP(reused_every_primitive_edge, EveryPrimitiveEdgeCodec, held_every_primitive)
 DEFINE_REUSED_ROUND_TRIP(reused_team_edge, TeamEdgeCodec, held_team)
+DEFINE_REUSED_ROUND_TRIP(reused_squad_edge, SquadEdgeCodec, held_squad)
+DEFINE_REUSED_ROUND_TRIP(reused_node_edge, NodeEdgeCodec, held_node)
 
 #define HELD_POINTERS 64
 
@@ -77,6 +87,8 @@ static size_t held_pointers(const void **out) {
     out[count++] = held_team.Tags.items;
     out[count++] = held_team.Scores.items;
     out[count++] = held_team.Roster.items;
+    out[count++] = held_squad.Members.items;
+    out[count++] = held_node.Children.items;
     for (i = 0; i < held_team.Tags.count && count < HELD_POINTERS; ++i) {
         out[count++] = held_team.Tags.items[i];
     }
@@ -94,6 +106,8 @@ static const RoundTripEntry round_trips[] = {
     {"DeviceState.unity", device_state_unity},
     {"EveryPrimitive.edge", every_primitive_edge},
     {"Team.edge", team_edge},
+    {"Squad.edge", squad_edge},
+    {"Node.edge", node_edge},
 };
 
 typedef struct {
@@ -136,6 +150,8 @@ static const RoundTripEntry reused_round_trips[] = {
     {"DeviceState.unity", reused_device_state_unity},
     {"EveryPrimitive.edge", reused_every_primitive_edge},
     {"Team.edge", reused_team_edge},
+    {"Squad.edge", reused_squad_edge},
+    {"Node.edge", reused_node_edge},
 };
 
 static RoundTrip find_reused_round_trip(const char *message) {
@@ -173,6 +189,12 @@ static int find_identity(const char *message, uint32_t *id, uint64_t *fingerprin
     } else if (strcmp(message, "Team.edge") == 0) {
         *id = TeamEdgeCodec_MESSAGE_ID;
         *fingerprint = TeamEdgeCodec_FINGERPRINT;
+    } else if (strcmp(message, "Squad.edge") == 0) {
+        *id = SquadEdgeCodec_MESSAGE_ID;
+        *fingerprint = SquadEdgeCodec_FINGERPRINT;
+    } else if (strcmp(message, "Node.edge") == 0) {
+        *id = NodeEdgeCodec_MESSAGE_ID;
+        *fingerprint = NodeEdgeCodec_FINGERPRINT;
     } else {
         return 0;
     }
@@ -205,6 +227,36 @@ static void check_net_schema(void) {
                        memcmp(found->prefixes, expected->prefixes, expected->prefix_count * sizeof(uint64_t)) == 0);
         check(matches, "net schema", expected->name, "does not match the handshake table");
     }
+}
+
+static struct Node node_chain(int depth) {
+    struct Node node;
+    int level;
+    memset(&node, 0, sizeof node);
+    for (level = 0; level < depth; ++level) {
+        struct Node parent;
+        parent.Children.items = (struct Node *)malloc(sizeof(struct Node));
+        if (parent.Children.items == NULL) abort();
+        parent.Children.items[0] = node;
+        parent.Children.count = 1;
+        node = parent;
+    }
+    return node;
+}
+
+static void check_encoder_depth(void) {
+    struct Node allowed = node_chain(64);
+    struct Node refused = node_chain(65);
+    FomoxaWriter writer;
+    fomoxa_writer_init(&writer);
+    check(NodeEdgeCodec_encode(&writer, &allowed) && writer.len == 260, "encoder depth", "-", "refused 64 nested levels");
+    fomoxa_writer_reset(&writer);
+    check(!NodeEdgeCodec_encode(&writer, &refused), "encoder depth", "-", "wrote 65 nested levels");
+    fomoxa_writer_reset(&writer);
+    check(NodeEdgeCodec_encode(&writer, &allowed), "encoder depth", "-", "reset did not clear the depth of a refused encode");
+    fomoxa_writer_free(&writer);
+    Node_free(&allowed);
+    Node_free(&refused);
 }
 
 int main(void) {
@@ -289,7 +341,10 @@ int main(void) {
     DeviceState_free(&held_device_state_unity);
     EveryPrimitive_free(&held_every_primitive);
     Team_free(&held_team);
+    Squad_free(&held_squad);
+    Node_free(&held_node);
     check_net_schema();
+    check_encoder_depth();
 
     printf("%d/%d checks passed\n", checks - failures, checks);
     return failures == 0 && checks > 0 ? 0 : 1;

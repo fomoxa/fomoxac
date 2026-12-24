@@ -314,9 +314,9 @@ fn absent_and_truncated_are_not_the_same_thing() {
     assert!(PlayerEdgeCodec::decode(&mut Reader::new(&full[..9]), &mut truncated).is_err());
 }
 
-/// A nested model follows the same rule at its own level.
+/// Only the outermost model may lack trailing fields (RFC-0002 §5.2).
 #[test]
-fn a_nested_model_skews_at_its_own_level() {
+fn the_outermost_model_may_end_right_after_a_nested_one() {
     let mut value = Team {
         captain: PlayerInfo { level: 5 },
         tags: vec!["stale".to_owned()],
@@ -334,7 +334,81 @@ fn a_nested_model_skews_at_its_own_level() {
     assert!(value.roster.is_empty());
 }
 
+/// A nested model that stops on a field boundary is corruption, not version skew.
+#[test]
+fn a_nested_model_never_lacks_trailing_fields() {
+    let mut value = Squad::default();
+    let error = SquadEdgeCodec::decode(&mut Reader::new(&[0x64, 0x00, 0x00, 0x00]), &mut value)
+        .expect_err("leader has no x and no y");
+    assert_eq!(
+        error,
+        DecodeError::UnexpectedEof {
+            needed: 4,
+            remaining: 0
+        }
+    );
+}
+
+fn node_chain(depth: usize) -> Node {
+    (0..depth).fold(Node::default(), |node, _| Node {
+        children: vec![node],
+    })
+}
+
+/// 64 nested levels are allowed (RFC-0002 §5.3).
+#[test]
+fn the_deepest_allowed_model_round_trips() {
+    let bytes = encode(&node_chain(64), NodeEdgeCodec::encode);
+    assert_eq!(bytes.len(), 260);
+
+    let mut value = Node::default();
+    NodeEdgeCodec::decode(&mut Reader::new(&bytes), &mut value).expect("64 levels");
+    assert_eq!(value, node_chain(64));
+}
+
+#[test]
+#[should_panic(expected = "deeper than 64 levels")]
+fn the_encoder_refuses_one_level_more() {
+    encode(&node_chain(65), NodeEdgeCodec::encode);
+}
+
+/// A short payload used to overflow the stack: one level costs four bytes.
+#[test]
+fn a_hostile_depth_is_an_error_not_a_stack_overflow() {
+    let bytes = 1u32.to_le_bytes().repeat(1_000_000);
+    let error = NodeEdgeCodec::decode(&mut Reader::new(&bytes), &mut Node::default())
+        .expect_err("a million levels");
+    assert_eq!(
+        error,
+        DecodeError::LengthOverflow {
+            length: 65,
+            limit: 64
+        }
+    );
+}
+
 /// An array element is **not** version skew: the count promised it.
+#[test]
+fn a_hostile_count_at_every_level_preallocates_little() {
+    let mut payload = Vec::new();
+    for _ in 0..63 {
+        payload.extend(16_000u32.to_le_bytes());
+    }
+    payload.extend(vec![0; 64_000]);
+
+    let mut root = Node::default();
+    NodeEdgeCodec::decode(&mut Reader::new(&payload), &mut root)
+        .expect_err("the outer levels never get their elements");
+
+    let mut level = &root;
+    let mut unfilled = 0;
+    while let Some(first) = level.children.first() {
+        unfilled += level.children.capacity() - level.children.len();
+        level = first;
+    }
+    assert!(unfilled < 63 * 64 + 16_000, "{unfilled} unfilled elements");
+}
+
 #[test]
 fn a_truncated_array_is_an_error_not_an_empty_tail() {
     let bytes = [
@@ -432,7 +506,7 @@ fn each_codec_has_its_own_fingerprint() {
 
 #[test]
 fn the_message_table_holds_every_message() {
-    assert_eq!(FOMOXA_MESSAGES.len(), 8);
+    assert_eq!(FOMOXA_MESSAGES.len(), 10);
     for message in FOMOXA_MESSAGES {
         assert_eq!(fomoxa_message(message.id), Some(message));
     }

@@ -4,8 +4,8 @@
 // model: Team
 // codec: edge
 // fingerprint: sha256:f79fa59bf3400d19999deaf42322718ad97dd114c5aa2f616c3536372f548e9b
-// fomoxac-version: 0.2.3
-// generated-at: 2026-10-30T06:51:28Z
+// fomoxac-version: 0.2.4
+// generated-at: 2026-12-24T07:40:19Z
 
 import { Writer, Reader } from "./runtime";
 import { PlayerInfo, Team } from "../models/player";
@@ -57,7 +57,7 @@ export class TeamEdgeCodec {
      * Fields this codec does not carry are left as they were, which is what lets
      * one model be split across several codecs.
      *
-     * A field the stream ended before takes its zero value (RFC-0002 §9.1); a field
+     * In the outermost model, a field the stream ended before takes its zero value (RFC-0002 §9.1); a field
      * the stream ended inside throws. Bytes left over after the last field belong to
      * a newer writer's model and are ignored.
      */
@@ -65,9 +65,13 @@ export class TeamEdgeCodec {
         if (value.Captain === undefined || value.Captain === null) {
             value.Captain = new PlayerInfo();
         }
-        PlayerInfoEdgeCodec.decode(reader, value.Captain);
         {
-            const count = reader.fieldAbsent() ? 0 : reader.readArrayCount();
+            const outer = reader.enterNested();
+            PlayerInfoEdgeCodec.decode(reader, value.Captain);
+            reader.leaveNested(outer);
+        }
+        {
+            const count = reader.fieldAbsent() ? 0 : reader.readArrayCount(4);
             const elements: string[] = Array.isArray(value.Tags) ? value.Tags : [];
             for (let i = 0; i < count; i++) {
                 elements[i] = reader.readString(elements[i]);
@@ -76,7 +80,7 @@ export class TeamEdgeCodec {
             value.Tags = elements;
         }
         {
-            const count = reader.fieldAbsent() ? 0 : reader.readArrayCount();
+            const count = reader.fieldAbsent() ? 0 : reader.readArrayCount(4);
             const elements: number[] = Array.isArray(value.Scores) ? value.Scores : [];
             for (let i = 0; i < count; i++) {
                 elements[i] = reader.readU32();
@@ -85,8 +89,9 @@ export class TeamEdgeCodec {
             value.Scores = elements;
         }
         {
-            const count = reader.fieldAbsent() ? 0 : reader.readArrayCount();
+            const count = reader.fieldAbsent() ? 0 : reader.readArrayCount(4);
             const elements: PlayerInfo[] = Array.isArray(value.Roster) ? value.Roster : [];
+            const outer = reader.enterNested();
             for (let i = 0; i < count; i++) {
                 let element = elements[i];
                 if (element === undefined || element === null) {
@@ -95,6 +100,7 @@ export class TeamEdgeCodec {
                 }
                 PlayerInfoEdgeCodec.decode(reader, element);
             }
+            reader.leaveNested(outer);
             elements.length = count;
             value.Roster = elements;
         }

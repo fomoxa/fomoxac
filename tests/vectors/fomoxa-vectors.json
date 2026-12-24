@@ -1,6 +1,6 @@
 {
   "vectors_version": 1,
-  "generator": "fomoxac 0.2.0",
+  "generator": "fomoxac 0.2.4",
   "about": [
     "Fixed test vectors for the Fomoxa wire format and for fomoxac's schema",
     "fingerprints. Every SDK - Rust, Go, C#, C++ - is expected to reproduce",
@@ -22,7 +22,7 @@
     "canonical_example": "fomoxa-fingerprint/2\nmessage Player.edge\nfield 0 id u32\nfield 1 x f32\nfield 2 y f32\nend\n",
     "prefix": "the k-th prefix fingerprint of a message is the fingerprint of that same message truncated to its first k fields; the last one equals `fingerprint`"
   },
-  "schema_fingerprint": "sha256:9622e96b1c562c0c0e2f36c250555a86aa93f005eb03c91bd8d68137bdc6db88",
+  "schema_fingerprint": "sha256:9a46641f79f73338362c0563e667b56df2759cf0b5f53f88093e80e785797e18",
   "messages": {
     "DeviceState.edge": {
       "id": "0x2796F8AC",
@@ -59,6 +59,13 @@
         "sha256:2ec0c98895e5a4e1eb31bbd973766c1907415b625e8fb0228fc4d843535a6512"
       ]
     },
+    "Node.edge": {
+      "id": "0x7BFC5F9F",
+      "fingerprint": "sha256:faf63f5344f9bbd3f084c2f952edd2512eb96fd73e083dd8623545158991b63e",
+      "prefixes": [
+        "sha256:faf63f5344f9bbd3f084c2f952edd2512eb96fd73e083dd8623545158991b63e"
+      ]
+    },
     "Player.edge": {
       "id": "0x5AD3FC4F",
       "fingerprint": "sha256:19d8f679a9bb419fad6a11350c111bf9616b8f2e3bf281fb5c9be837216ca2fa",
@@ -73,6 +80,15 @@
       "fingerprint": "sha256:b87a1c88c5b6e0ddeff880c1b11d61633d4c0cfc7fcd31a10bbea40d6c3fbbcd",
       "prefixes": [
         "sha256:b87a1c88c5b6e0ddeff880c1b11d61633d4c0cfc7fcd31a10bbea40d6c3fbbcd"
+      ]
+    },
+    "Squad.edge": {
+      "id": "0x2D436E34",
+      "fingerprint": "sha256:fac0db8db76fe88ca8bf93fa3bcb489a78af2900a589b9c55fe78e54e8fcba48",
+      "prefixes": [
+        "sha256:dca3cde803e16cec2860d3fc44f242a122a755e0c5fddc989d606559a630111e",
+        "sha256:af918d5619c8089978731c965b80dd459779f6fa6930cab0a3c621e140092c69",
+        "sha256:fac0db8db76fe88ca8bf93fa3bcb489a78af2900a589b9c55fe78e54e8fcba48"
       ]
     },
     "Team.edge": {
@@ -153,7 +169,7 @@
     {
       "name": "string-length-counts-bytes",
       "message": "DeviceState.unity",
-      "note": "\"h\u00e9llo\" is 5 characters and 6 bytes; the length is 6",
+      "note": "\"héllo\" is 5 characters and 6 bytes; the length is 6",
       "hex": "00000000 06000000 68c3a96c6c6f",
       "reencode": "00000000 06000000 68c3a96c6c6f"
     },
@@ -184,6 +200,41 @@
       "note": "the stream ends on a field boundary: the three arrays are absent, and absent is empty",
       "hex": "09000000",
       "reencode": "09000000 00000000 00000000 00000000"
+    },
+    {
+      "name": "squad-nested-player",
+      "message": "Squad.edge",
+      "note": "Player is nested in a field and in an array; every nested element is complete",
+      "hex": "64000000 00002841 0000a041 02000000 07000000 0000803f 00000040 64000000 00002841 0000a041 32000000",
+      "reencode": "64000000 00002841 0000a041 02000000 07000000 0000803f 00000040 64000000 00002841 0000a041 32000000"
+    },
+    {
+      "name": "squad-skew-empty",
+      "message": "Squad.edge",
+      "note": "an empty payload: the nested leader is absent as a whole, so it reads as zero",
+      "hex": "",
+      "reencode": "00000000 00000000 00000000 00000000 00000000"
+    },
+    {
+      "name": "squad-skew-after-leader",
+      "message": "Squad.edge",
+      "note": "the stream ends on a field boundary of the outermost model: members and score are absent",
+      "hex": "64000000 00002841 0000a041",
+      "reencode": "64000000 00002841 0000a041 00000000 00000000"
+    },
+    {
+      "name": "squad-skew-after-members",
+      "message": "Squad.edge",
+      "note": "only score, the last field of the outermost model, is absent",
+      "hex": "64000000 00002841 0000a041 01000000 07000000 0000803f 00000040",
+      "reencode": "64000000 00002841 0000a041 01000000 07000000 0000803f 00000040 00000000"
+    },
+    {
+      "name": "nested-64-levels",
+      "message": "Node.edge",
+      "note": "RFC-0002 5.3 - the deepest Node has depth 64, the limit",
+      "hex": "01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 00000000",
+      "reencode": "01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 00000000"
     }
   ],
   "reject": [
@@ -218,16 +269,58 @@
     {
       "name": "length-past-the-end",
       "message": "DeviceState.unity",
-      "note": "RFC-0002 10.1 - a length the stream itself cannot satisfy, rejected before allocating",
+      "note": "RFC-0002 10.1 - a length larger than the bytes left, rejected before allocating",
       "hex": "2a000000 ffffffff",
-      "error": "UnexpectedEof"
+      "error": "LengthOverflow"
     },
     {
       "name": "array-count-past-the-end",
       "message": "Team.edge",
-      "note": "two elements promised, one delivered - a count is not version skew",
+      "note": "two strings need at least 8 bytes and 5 are left: the count is rejected before any element is read",
       "hex": "00000000 02000000 0100000061",
+      "error": "LengthOverflow"
+    },
+    {
+      "name": "array-ends-between-elements",
+      "message": "Team.edge",
+      "note": "the count passes the size check, but the first string takes every byte left; an element that never started is corruption, not version skew",
+      "hex": "00000000 02000000 04000000 61626364",
       "error": "UnexpectedEof"
+    },
+    {
+      "name": "array-count-with-no-elements",
+      "message": "Team.edge",
+      "note": "roster claims 1000000 elements and no byte follows",
+      "hex": "00000000 00000000 00000000 40420f00",
+      "error": "LengthOverflow"
+    },
+    {
+      "name": "array-count-with-one-element",
+      "message": "Team.edge",
+      "note": "roster claims 3 elements of at least 4 bytes and 4 bytes follow",
+      "hex": "00000000 00000000 00000000 03000000 07000000",
+      "error": "LengthOverflow"
+    },
+    {
+      "name": "nested-field-missing-tail",
+      "message": "Squad.edge",
+      "note": "the stream ends on a field boundary inside leader: only the outermost model may lack trailing fields (RFC-0002 5.2)",
+      "hex": "64000000",
+      "error": "UnexpectedEof"
+    },
+    {
+      "name": "nested-element-missing-tail",
+      "message": "Squad.edge",
+      "note": "one member of 12 bytes is claimed and 8 follow, as if the writer had a Player without y",
+      "hex": "64000000 00002841 0000a041 01000000 07000000 0000803f",
+      "error": "LengthOverflow"
+    },
+    {
+      "name": "nested-65-levels",
+      "message": "Node.edge",
+      "note": "RFC-0002 5.3 - the deepest Node has depth 65",
+      "hex": "01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 01000000 00000000",
+      "error": "LengthOverflow"
     }
   ]
 }

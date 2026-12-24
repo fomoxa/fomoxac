@@ -128,8 +128,17 @@ pub fn codec_file(model: &Model, message: &Message, imports: &Imports<'_>) -> St
         "    static encode(writer: Writer, value: {}): void {{\n",
         model.name
     ));
+    if message.nesting.depth_checked {
+        out.push_str("        writer.checkDepth();\n");
+    }
     for field in &message.fields {
-        encode_field(&mut out, field, &message.codec);
+        if message.counts_depth(&field.ty) {
+            out.push_str("        writer.enterNested();\n");
+            encode_field(&mut out, field, &message.codec);
+            out.push_str("        writer.leaveNested();\n");
+        } else {
+            encode_field(&mut out, field, &message.codec);
+        }
     }
     out.push_str("    }\n\n");
 
@@ -140,7 +149,7 @@ pub fn codec_file(model: &Model, message: &Message, imports: &Imports<'_>) -> St
     out.push_str(
         "     * Fields this codec does not carry are left as they were, which is what lets\n     \
          * one model be split across several codecs.\n     *\n     \
-         * A field the stream ended before takes its zero value (RFC-0002 §9.1); a field\n     \
+         * In the outermost model, a field the stream ended before takes its zero value (RFC-0002 §9.1); a field\n     \
          * the stream ended inside throws. Bytes left over after the last field belong to\n     \
          * a newer writer's model and are ignored.\n     */\n",
     );
@@ -148,8 +157,11 @@ pub fn codec_file(model: &Model, message: &Message, imports: &Imports<'_>) -> St
         "    static decode(reader: Reader, value: {}): void {{\n",
         model.name
     ));
+    if message.nesting.depth_checked {
+        out.push_str("        reader.checkDepth();\n");
+    }
     for field in &message.fields {
-        decode_field(&mut out, field, &message.codec, imports);
+        decode_field(&mut out, field, message, imports);
     }
     out.push_str("    }\n");
     out.push_str("}\n");
@@ -253,7 +265,8 @@ fn encode_scalar(out: &mut String, ty: &WireType, place: &str, codec: &str, pad:
     }
 }
 
-fn decode_field(out: &mut String, field: &Field, codec: &str, imports: &Imports<'_>) {
+fn decode_field(out: &mut String, field: &Field, message: &Message, imports: &Imports<'_>) {
+    let codec = &message.codec;
     let place = format!("value.{}", field.name);
 
     if let Some(name) = as_model(&field.ty) {
@@ -263,22 +276,41 @@ fn decode_field(out: &mut String, field: &Field, codec: &str, imports: &Imports<
         ));
         out.push_str(&format!("            {place} = new {name}();\n"));
         out.push_str("        }\n");
-        out.push_str(&format!("        {nested}.decode(reader, {place});\n"));
+        out.push_str("        {\n");
+        out.push_str("            const outer = reader.enterNested();\n");
+        out.push_str(&format!("            {nested}.decode(reader, {place});\n"));
+        out.push_str("            reader.leaveNested(outer);\n");
+        out.push_str("        }\n");
         return;
     }
 
     if let WireType::Array(element_type) = &field.ty {
         let element_ts_type = element_type_name(element_type, imports);
         out.push_str("        {\n");
-        out.push_str(
-            "            const count = reader.fieldAbsent() ? 0 : reader.readArrayCount();\n",
-        );
+        out.push_str(&format!(
+            "            const count = reader.fieldAbsent() ? 0 : reader.readArrayCount({});\n",
+            message.minimum_size(element_type).max(1)
+        ));
         out.push_str(&format!(
             "            const elements: {element_ts_type}[] = Array.isArray({place}) ? {place} : [];\n"
         ));
+        let nested = as_model(element_type).is_some();
+        let sized = message.minimum_size(element_type) > 0;
+        if nested {
+            out.push_str("            const outer = reader.enterNested();\n");
+        }
         out.push_str("            for (let i = 0; i < count; i++) {\n");
+        if !sized {
+            out.push_str("                const start = reader.position;\n");
+        }
         decode_element_into(out, element_type, "elements", codec, "                ");
+        if !sized {
+            out.push_str("                reader.checkElement(start);\n");
+        }
         out.push_str("            }\n");
+        if nested {
+            out.push_str("            reader.leaveNested(outer);\n");
+        }
         out.push_str("            elements.length = count;\n");
         out.push_str(&format!("            {place} = elements;\n"));
         out.push_str("        }\n");
@@ -405,6 +437,13 @@ mod tests {
     }
 
     #[test]
+    fn an_element_of_unknown_size_is_checked_after_it_is_read() {
+        let text = generated(&[("Places", "Array<Vector3>")]);
+        assert!(text.contains("reader.readArrayCount(1)"), "{text}");
+        assert!(text.contains("reader.checkElement(start);"), "{text}");
+    }
+
+    #[test]
     fn a_primitive_reads_and_writes_the_model_directly() {
         let text = generated(&[("Id", "u32")]);
         assert!(text.contains("writer.writeU32(value.Id);"), "{text}");
@@ -483,7 +522,7 @@ mod tests {
         );
         assert!(text.contains("writer.writeString(element);"), "{text}");
         assert!(
-            text.contains("const count = reader.fieldAbsent() ? 0 : reader.readArrayCount();"),
+            text.contains("const count = reader.fieldAbsent() ? 0 : reader.readArrayCount(4);"),
             "{text}"
         );
         assert!(

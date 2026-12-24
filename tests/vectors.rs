@@ -188,6 +188,16 @@ fn round_trip(message: &str, bytes: &[u8]) -> Result<Vec<u8>, DecodeError> {
             TeamEdgeCodec::decode(&mut reader, &mut value)?;
             TeamEdgeCodec::encode(&mut writer, &value);
         }
+        "Squad.edge" => {
+            let mut value = Squad::default();
+            SquadEdgeCodec::decode(&mut reader, &mut value)?;
+            SquadEdgeCodec::encode(&mut writer, &value);
+        }
+        "Node.edge" => {
+            let mut value = Node::default();
+            NodeEdgeCodec::decode(&mut reader, &mut value)?;
+            NodeEdgeCodec::encode(&mut writer, &value);
+        }
         "DeviceState.edge" => {
             let mut value = DeviceState::default();
             DeviceStateEdgeCodec::decode(&mut reader, &mut value)?;

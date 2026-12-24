@@ -192,8 +192,17 @@ pub fn codec_file(
     out.push_str(&format!(
         "func ({name}) Encode(w *Writer, value *{model_type}) {{\n"
     ));
+    if message.nesting.depth_checked {
+        out.push_str("\tw.CheckDepth()\n");
+    }
     for field in &message.fields {
-        encode_field(&mut out, field, &message.codec);
+        if message.counts_depth(&field.ty) {
+            out.push_str("\tw.EnterNested()\n");
+            encode_field(&mut out, field, &message.codec);
+            out.push_str("\tw.LeaveNested()\n");
+        } else {
+            encode_field(&mut out, field, &message.codec);
+        }
     }
     out.push_str("}\n\n");
 
@@ -206,19 +215,22 @@ pub fn codec_file(
          // Fields this codec does not carry are left as they were, which is what lets one\n\
          // model be split across several codecs.\n\
          //\n\
-         // A field the stream ended before takes its zero value (RFC-0002 §9.1); a field\n\
+         // In the outermost model, a field the stream ended before takes its zero value (RFC-0002 §9.1); a field\n\
          // the stream ended inside is an error. Bytes left over after the last field\n\
          // belong to a newer writer's model and are ignored.\n",
     );
     out.push_str(&format!(
         "func ({name}) Decode(r *Reader, value *{model_type}) error {{\n"
     ));
+    if message.nesting.depth_checked {
+        out.push_str("\tif err := r.CheckDepth(); err != nil {\n\t\treturn err\n\t}\n");
+    }
     if message.fields.is_empty() {
         out.push_str("\treturn nil\n");
     } else {
         out.push_str("\tvar err error\n\n");
         for field in &message.fields {
-            decode_field(&mut out, field, &message.codec, imports);
+            decode_field(&mut out, field, message, imports);
         }
         out.push_str("\treturn nil\n");
     }
@@ -282,13 +294,17 @@ fn encode_scalar(out: &mut String, ty: &WireType, place: &str, codec: &str, pad:
     }
 }
 
-fn decode_field(out: &mut String, field: &Field, codec: &str, imports: &Imports<'_>) {
+fn decode_field(out: &mut String, field: &Field, message: &Message, imports: &Imports<'_>) {
+    let codec = &message.codec;
     let place = format!("value.{}", field.name);
 
     if let Some(name) = as_model(&field.ty) {
         let nested = codec_type_name(name, codec);
+        let local = local_name(&field.name);
+        out.push_str(&format!("\t{local}Outer := r.EnterNested()\n"));
         out.push_str(&format!("\terr = ({nested}{{}}).Decode(r, &{place})\n"));
         out.push_str("\tif err != nil {\n\t\treturn err\n\t}\n");
+        out.push_str(&format!("\tr.LeaveNested({local}Outer)\n"));
         return;
     }
 
@@ -300,7 +316,10 @@ fn decode_field(out: &mut String, field: &Field, codec: &str, imports: &Imports<
 
         out.push_str(&format!("\tvar {count_local} int\n"));
         out.push_str("\tif !r.FieldAbsent() {\n");
-        out.push_str(&format!("\t\t{count_local}, err = r.ReadArrayCount()\n"));
+        out.push_str(&format!(
+            "\t\t{count_local}, err = r.ReadArrayCount({})\n",
+            message.minimum_size(element_type).max(1)
+        ));
         out.push_str("\t\tif err != nil {\n\t\t\treturn err\n\t\t}\n");
         out.push_str("\t}\n");
         out.push_str(&format!("\t{elements_local} := {place}\n"));
@@ -308,12 +327,21 @@ fn decode_field(out: &mut String, field: &Field, codec: &str, imports: &Imports<
             "\tif len({elements_local}) > {count_local} {{\n\t\t{elements_local} = {elements_local}[:{count_local}]\n\t}}\n"
         ));
         out.push_str(&format!(
-            "\tif cap({elements_local}) < {count_local} {{\n\t\tgrown := make([]{go_type}, len({elements_local}), fomoxaPreallocate({count_local}))\n\t\tcopy(grown, {elements_local})\n\t\t{elements_local} = grown\n\t}}\n"
+            "\tif capacity := fomoxaPreallocate({count_local}, {}); cap({elements_local}) < capacity {{\n\t\tgrown := make([]{go_type}, len({elements_local}), capacity)\n\t\tcopy(grown, {elements_local})\n\t\t{elements_local} = grown\n\t}}\n",
+            message.preallocated_elements(element_type)
         ));
+        let nested = as_model(element_type).is_some();
+        let sized = message.minimum_size(element_type) > 0;
+        if nested {
+            out.push_str(&format!("\t{local}Outer := r.EnterNested()\n"));
+        }
         out.push_str(&format!("\tfor i := 0; i < {count_local}; i++ {{\n"));
         out.push_str(&format!(
             "\t\tif i == len({elements_local}) {{\n\t\t\tvar element {go_type}\n\t\t\t{elements_local} = append({elements_local}, element)\n\t\t}}\n"
         ));
+        if !sized {
+            out.push_str("\t\tstart := r.Position()\n");
+        }
         decode_in_place(
             out,
             element_type,
@@ -321,7 +349,14 @@ fn decode_field(out: &mut String, field: &Field, codec: &str, imports: &Imports<
             codec,
             "\t\t",
         );
+        if !sized {
+            out.push_str("\t\terr = r.CheckElement(start)\n");
+            out.push_str("\t\tif err != nil {\n\t\t\treturn err\n\t\t}\n");
+        }
         out.push_str("\t}\n");
+        if nested {
+            out.push_str(&format!("\tr.LeaveNested({local}Outer)\n"));
+        }
         out.push_str(&format!("\t{place} = {elements_local}\n"));
         return;
     }
@@ -443,6 +478,13 @@ mod tests {
     }
 
     #[test]
+    fn an_element_of_unknown_size_is_checked_after_it_is_read() {
+        let text = generated(&[("Places", "Array<Vector3>")]);
+        assert!(text.contains("r.ReadArrayCount(1)"), "{text}");
+        assert!(text.contains("r.CheckElement(start)"), "{text}");
+    }
+
+    #[test]
     fn a_primitive_reads_and_writes_the_model_directly() {
         let text = generated(&[("ID", "u32")]);
         assert!(text.contains("w.WriteU32(value.ID)"), "{text}");
@@ -502,7 +544,7 @@ mod tests {
         );
         assert!(text.contains("w.WriteString(element)"), "{text}");
         assert!(
-            text.contains("if !r.FieldAbsent() {\n\t\ttagsCount, err = r.ReadArrayCount()"),
+            text.contains("if !r.FieldAbsent() {\n\t\ttagsCount, err = r.ReadArrayCount(4)"),
             "{text}"
         );
         assert!(text.contains("var element string"), "{text}");

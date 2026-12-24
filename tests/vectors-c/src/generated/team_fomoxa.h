@@ -3,8 +3,8 @@
 // source: src/models/models.h
 // model: Team
 // fingerprint: sha256:75660c480fc1252fed456c7597adf79d345060aeaedef08c092483d5f2fcc61b
-// fomoxac-version: 0.2.3
-// generated-at: 2026-10-30T06:51:28Z
+// fomoxac-version: 0.2.4
+// generated-at: 2026-12-24T07:40:19Z
 
 #pragma once
 

@@ -4,8 +4,8 @@
 // model: Telemetry
 // codec: edge
 // fingerprint: sha256:6c195d481f875b06724cca44354fa1e278c6a1dc077c0ca72622cee44f475ef5
-// fomoxac-version: 0.2.3
-// generated-at: 2026-10-30T06:51:28Z
+// fomoxac-version: 0.2.4
+// generated-at: 2026-12-24T07:40:19Z
 
 import { Writer, Reader } from "./runtime";
 import { Telemetry } from "../models/device_state";
@@ -41,7 +41,7 @@ export class TelemetryEdgeCodec {
      * Fields this codec does not carry are left as they were, which is what lets
      * one model be split across several codecs.
      *
-     * A field the stream ended before takes its zero value (RFC-0002 §9.1); a field
+     * In the outermost model, a field the stream ended before takes its zero value (RFC-0002 §9.1); a field
      * the stream ended inside throws. Bytes left over after the last field belong to
      * a newer writer's model and are ignored.
      */

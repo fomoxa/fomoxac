@@ -4,8 +4,8 @@
 // model: Player
 // codec: unity
 // fingerprint: sha256:3a09927a6d1a81f17c7ca42ee0bd208ad552c9b688495fa42483e310b09381c6
-// fomoxac-version: 0.2.3
-// generated-at: 2026-10-30T06:51:28Z
+// fomoxac-version: 0.2.4
+// generated-at: 2026-12-24T07:40:19Z
 
 package generated
 
@@ -40,7 +40,7 @@ func (PlayerUnityCodec) Encode(w *Writer, value *models.Player) {
 // Fields this codec does not carry are left as they were, which is what lets one
 // model be split across several codecs.
 //
-// A field the stream ended before takes its zero value (RFC-0002 §9.1); a field
+// In the outermost model, a field the stream ended before takes its zero value (RFC-0002 §9.1); a field
 // the stream ended inside is an error. Bytes left over after the last field
 // belong to a newer writer's model and are ignored.
 func (PlayerUnityCodec) Decode(r *Reader, value *models.Player) error {

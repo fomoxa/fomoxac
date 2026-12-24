@@ -1,4 +1,4 @@
-use crate::ir::{Field, Message, Model, WireType};
+use crate::ir::{Field, Message, Model, WireType, PREALLOCATED_ELEMENTS};
 
 use super::codec_type_name;
 
@@ -270,10 +270,20 @@ pub fn codec_file(
     out.push_str(&format!(
         "    public static void Encode(Writer writer, {model_type} value)\n    {{\n"
     ));
+    if message.nesting.depth_checked {
+        out.push_str("        writer.CheckDepth();\n");
+    }
     for field in &message.fields {
+        let counted = message.counts_depth(&field.ty);
+        if counted {
+            out.push_str("        writer.EnterNested();\n");
+        }
         out.push_str("        ");
         encode_field(&mut out, field, &message.codec);
         out.push('\n');
+        if counted {
+            out.push_str("        writer.LeaveNested();\n");
+        }
     }
     out.push_str("    }\n\n");
 
@@ -287,7 +297,7 @@ pub fn codec_file(
          /// Fields this codec does not carry are left as they were, which is what lets one\n    \
          /// model be split across several codecs.\n    \
          ///\n    \
-         /// A field the stream ended before takes its zero value (RFC-0002 §9.1); a field\n    \
+         /// In the outermost model, a field the stream ended before takes its zero value (RFC-0002 §9.1); a field\n    \
          /// the stream ended inside is an error. Bytes left over after the last field\n    \
          /// belong to a newer writer's model and are ignored.\n    \
          /// </remarks>\n",
@@ -295,8 +305,11 @@ pub fn codec_file(
     out.push_str(&format!(
         "    public static void Decode(ref Reader reader, ref {model_type} value)\n    {{\n"
     ));
+    if message.nesting.depth_checked {
+        out.push_str("        reader.CheckDepth();\n");
+    }
     for field in &message.fields {
-        decode_field(&mut out, field, &message.codec, imports);
+        decode_field(&mut out, field, message, imports);
     }
     out.push_str("    }\n");
 
@@ -336,16 +349,20 @@ fn encode_scalar(out: &mut String, ty: &WireType, place: &str, codec: &str) {
     }
 }
 
-fn decode_field(out: &mut String, field: &Field, codec: &str, imports: &Imports<'_>) {
+fn decode_field(out: &mut String, field: &Field, message: &Message, imports: &Imports<'_>) {
     let place = format!("value.{}", field.name);
 
     if let Some(name) = as_model(&field.ty) {
-        let nested = codec_type_name(name, codec);
+        let nested = codec_type_name(name, &message.codec);
         let local = local_name(&field.name);
         out.push_str(&format!("        var {local} = {place};\n"));
         out.push_str(&format!(
+            "        int {local}Outer = reader.EnterNested();\n"
+        ));
+        out.push_str(&format!(
             "        {nested}.Decode(ref reader, ref {local});\n"
         ));
+        out.push_str(&format!("        reader.LeaveNested({local}Outer);\n"));
         out.push_str(&format!("        {place} = {local};\n"));
         return;
     }
@@ -356,16 +373,32 @@ fn decode_field(out: &mut String, field: &Field, codec: &str, imports: &Imports<
         let list_local = format!("{local}List");
 
         out.push_str(&format!(
-            "        int {count_local} = reader.FieldAbsent() ? 0 : reader.ReadArrayCount();\n"
+            "        int {count_local} = reader.FieldAbsent() ? 0 : reader.ReadArrayCount({});\n",
+            message.minimum_size(element_type).max(1)
         ));
+        let preallocated = message.preallocated_elements(element_type);
+        let capacity = if preallocated < PREALLOCATED_ELEMENTS {
+            format!("System.Math.Min({count_local}, {preallocated})")
+        } else {
+            count_local.clone()
+        };
         out.push_str(&format!(
-            "        var {list_local} = ArrayField.Reuse({place}, {count_local});\n"
+            "        var {list_local} = ArrayField.Reuse({place}, {capacity});\n"
         ));
+        let nested = as_model(element_type).is_some();
+        if nested {
+            out.push_str(&format!(
+                "        int {local}Outer = reader.EnterNested();\n"
+            ));
+        }
         out.push_str(&format!(
             "        for (int i = 0; i < {count_local}; i++)\n        {{\n"
         ));
-        decode_element_into(out, element_type, &list_local, codec, imports);
+        decode_element_into(out, element_type, &list_local, message, imports);
         out.push_str("        }\n");
+        if nested {
+            out.push_str(&format!("        reader.LeaveNested({local}Outer);\n"));
+        }
         out.push_str(&format!(
             "        ArrayField.Trim({list_local}, {count_local});\n"
         ));
@@ -399,19 +432,26 @@ fn decode_element_into(
     out: &mut String,
     ty: &WireType,
     list_local: &str,
-    codec: &str,
+    message: &Message,
     imports: &Imports<'_>,
 ) {
     match as_model(ty) {
         Some(name) => {
             let csharp_type = imports.qualify(name);
-            let nested = codec_type_name(name, codec);
+            let nested = codec_type_name(name, &message.codec);
+            let sized = message.minimum_size(ty) > 0;
             out.push_str(&format!(
                 "            var element = i < {list_local}.Count ? {list_local}[i] : new {csharp_type}();\n"
             ));
+            if !sized {
+                out.push_str("            int start = reader.Position;\n");
+            }
             out.push_str(&format!(
                 "            {nested}.Decode(ref reader, ref element);\n"
             ));
+            if !sized {
+                out.push_str("            reader.CheckElement(start);\n");
+            }
         }
         None => {
             let (_, reader_method, _) = primitive(ty).expect("models handled above");
@@ -512,6 +552,13 @@ mod tests {
     }
 
     #[test]
+    fn an_element_of_unknown_size_is_checked_after_it_is_read() {
+        let text = generated(&[("Places", "Array<Vector3>")]);
+        assert!(text.contains("reader.ReadArrayCount(1)"), "{text}");
+        assert!(text.contains("reader.CheckElement(start);"), "{text}");
+    }
+
+    #[test]
     fn a_primitive_reads_and_writes_the_model_directly() {
         let text = generated(&[("Id", "u32")]);
         assert!(text.contains("writer.WriteU32(value.Id);"), "{text}");
@@ -588,7 +635,7 @@ mod tests {
         assert!(text.contains("writer.WriteString(element);"), "{text}");
         assert!(
             text.contains(
-                "int tagsValueCount = reader.FieldAbsent() ? 0 : reader.ReadArrayCount();"
+                "int tagsValueCount = reader.FieldAbsent() ? 0 : reader.ReadArrayCount(4);"
             ),
             "{text}"
         );

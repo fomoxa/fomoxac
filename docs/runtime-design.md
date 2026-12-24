@@ -6,11 +6,34 @@ Each backend's `Reader` and `Writer` are written once, as a template in `src/gen
 
 These rules come from RFC-0002 and apply in every backend. Any change has to keep them.
 
-- A length prefix is compared with the configured limit and with the bytes remaining before anything is allocated. The comparison is done in a type wide enough for any `u32`: C# compares as `uint` before narrowing to `int`, Go compares as `uint64`. A length of `0xFFFFFFFF` is therefore `UnexpectedEof` or `LengthOverflow`, never a runtime exception from a narrowing cast.
+- A length prefix is compared with the configured limit and with the bytes remaining before anything is allocated. The comparison is done in a type wide enough for any `u32`: C# compares as `uint` before narrowing to `int`, Go compares as `uint64`. A length of `0xFFFFFFFF` is therefore `LengthOverflow`, never a runtime exception from a narrowing cast.
+- An array count is also compared with the bytes remaining divided by the smallest size of one element (RFC-0002 §10.1). The generator passes that size to `ReadArrayCount`. It passes 1 for a type it never parsed, and then calls `CheckElement` after each element, which refuses one that consumed nothing.
 - A failed read leaves the cursor where it was.
 - A `string` must be strict UTF-8, and a `bool` byte must be `0x00` or `0x01`.
-- A field that is absent at a field boundary takes its zero value. A field the stream ends inside is an error (RFC-0002 §9.1).
-- An array count read from the stream preallocates at most 4096 elements. The count is untrusted, so preallocating it lets a four-byte message claim gigabytes. The Rust backend set this bound first, and the Go, C# and C++ backends copied it.
+- A field that is absent at a field boundary of the outermost model takes its zero value. Inside a nested model it is an error. A field the stream ends inside is an error (RFC-0002 §9.1).
+- An array count read from the stream preallocates at most 4096 elements. The count is untrusted, so preallocating it lets a four-byte message claim gigabytes. The Rust backend set this bound first, and the Go, C# and C++ backends copied it. An array whose element model leads back to the model that holds it preallocates at most 64, because a hostile message can leave one unfilled array open at each of the 64 levels. Past the preallocated elements, an array grows as elements are read. C, TypeScript and JavaScript preallocate nothing from the count.
+
+## Outermost and nested models
+
+One codec serves a model in both roles, so the `Reader` holds the role. `absentAt` is the position at which a field may be absent: the end of the buffer for the outermost model, and an impossible position inside a nested one. `FieldAbsent` is one comparison, `position == absentAt`. A generated decoder calls `EnterNested` before a nested model, or once before the loop of an array of models, and `LeaveNested` after it. When the nested field itself is absent, `EnterNested` leaves `absentAt` alone, so the nested codec zeroes its fields as usual. A hand-written codec that calls `FieldAbsent` follows the same rule without any change.
+
+The 64-level limit (RFC-0002 §5.3) uses a counter that the same two calls keep. Only a model that can occur deeper than 64 levels, meaning one reachable from a recursive model, calls `CheckDepth`. The `Writer` has the same pair, emitted only around fields that lead to such a model.
+
+Decoding into a held value, 0.2.3 against 0.2.4, best of 4 interleaved runs, in ns per message (`Squad` holds 101 nested `Player`s of 3 fields, `Team` 1 nested model and 3 short arrays):
+
+| Backend | `Squad` | `Team` | `DeviceState.unity` |
+|---|---|---|---|
+| Rust | 325 → 325 | 15 → 16 | 3 → 3 |
+| Go | 1131 → 1158 | 54 → 56 | 24 → 24 |
+| C++ | 1088 → 1154 | 43 → 46 | 19 → 17 |
+| C | 922 → 929 | 49 → 51 | 24 → 19 |
+| C# (tiering off, median of 12) | 805 → 908 | 58 → 61 | 35 → 34 |
+| JavaScript | 1363 → 1400 | 202 → 212 | 62 → 63 |
+
+Tried and dropped:
+
+- `remaining == 0 && nested == 0` in place of `absentAt`: 13% slower than 0.2.3 on `Squad` in C, against 1% for the single comparison.
+- A second generated function, `DecodeNested`, with no absent check at all. On `Squad` it took C from 926 to 870 ns, and C# from 716 to 676 ns with tiering on, where 0.2.3 takes 634 to 674 ns. It doubles the decoder of every nested model, and the `Reader` still needs the role for hand-written codecs.
 
 ## Allocation goals
 

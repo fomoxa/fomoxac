@@ -84,6 +84,21 @@ fn rewrite_player(directory: &Path, fields: &str) {
     .expect("write player.rs");
 }
 
+fn drop_the_model_that_nests_player(directory: &Path) {
+    let source = read(directory, "src/models/player.rs");
+    let start = source
+        .find("/// A model that is also a message")
+        .expect("Squad");
+    let end = source
+        .find("/// A model that contains itself")
+        .expect("Node");
+    std::fs::write(
+        directory.join("src/models/player.rs"),
+        format!("{}{}", &source[..start], &source[end..]),
+    )
+    .expect("write player.rs");
+}
+
 const PLAYER_V1: &str = "\
     #[network(u32)]\n    #[codec(edge)]\n    pub id: u32,\n\n\
     #[network(f32)]\n    #[codec(edge)]\n    pub x: f32,\n\n\
@@ -511,6 +526,7 @@ fn generate_says_nothing_changed_when_nothing_changed() {
 #[test]
 fn compat_exits_one_on_a_breaking_change_and_zero_otherwise() {
     let directory = project("compat");
+    drop_the_model_that_nests_player(&directory);
     fomoxac(&directory, &["generate"]);
     std::fs::copy(
         directory.join(".fomoxa/schema.json"),
@@ -587,6 +603,29 @@ fn compat_compares_two_named_schemas_without_reading_source() {
     );
 }
 
+#[test]
+fn compat_exits_one_when_a_nested_model_gains_a_trailing_field() {
+    let directory = project("compat-nested");
+    fomoxac(&directory, &["generate"]);
+    std::fs::copy(
+        directory.join(".fomoxa/schema.json"),
+        directory.join("base.json"),
+    )
+    .expect("copy base");
+
+    rewrite_player(
+        &directory,
+        &format!("{PLAYER_V1}\n    #[network(u32)]\n    #[codec(edge)]\n    pub level: u32,\n"),
+    );
+    let output = fomoxac(&directory, &["compat", "--base", "base.json"]);
+    let report = stdout(&output);
+    assert!(!output.status.success(), "{report}");
+    assert!(
+        report.contains("field[0] leader:Player holds a model that changed"),
+        "{report}"
+    );
+}
+
 // ========================================================================== ci
 
 /// A git repository with the fixture committed on `develop`, and the change
@@ -624,6 +663,7 @@ fn commit_schema_history(root: &Path, directory: &Path, change: Option<&str>) ->
     let _ = git(&["config", "user.email", "fomoxa@example.test"]);
     let _ = git(&["config", "user.name", "Fomoxa"]);
 
+    drop_the_model_that_nests_player(directory);
     fomoxac(directory, &["generate", "-q"]);
     let _ = git(&["add", "-A"]);
     let _ = git(&["commit", "-m", "schema v1"]);
@@ -806,6 +846,33 @@ fn inspect_shows_an_absent_field_rather_than_inventing_one() {
     let report = stdout(&output);
     assert!(output.status.success(), "{}", stderr(&output));
     assert!(report.contains("absent"), "{report}");
+}
+
+#[test]
+fn inspect_applies_the_decoder_rules_to_nested_models() {
+    let directory = project("inspect-nested");
+    fomoxac(&directory, &["generate", "-q"]);
+
+    let too_deep = format!("{}00000000", "01000000".repeat(65));
+    for (message, packet, problem) in [
+        ("Squad", "64000000", "truncated"),
+        ("Team", "00000000000000000000000040420f00", "§10.1"),
+        ("Node", too_deep.as_str(), "§5.3"),
+    ] {
+        let output = inspect(
+            &directory,
+            &[
+                "--schema",
+                ".fomoxa/schema.json",
+                "--message",
+                message,
+                "--hex",
+                packet,
+            ],
+        );
+        assert!(!output.status.success(), "{message}");
+        assert!(stderr(&output).contains(problem), "{}", stderr(&output));
+    }
 }
 
 #[test]

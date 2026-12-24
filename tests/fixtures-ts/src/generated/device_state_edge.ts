@@ -4,8 +4,8 @@
 // model: DeviceState
 // codec: edge
 // fingerprint: sha256:4625cb8e64b0827a10cda93e581ed653e550290885f97a5f857ec0ef39012b91
-// fomoxac-version: 0.2.3
-// generated-at: 2026-10-30T06:51:28Z
+// fomoxac-version: 0.2.4
+// generated-at: 2026-12-24T07:40:19Z
 
 import { Writer, Reader } from "./runtime";
 import { DeviceState } from "../models/device_state";
@@ -43,7 +43,7 @@ export class DeviceStateEdgeCodec {
      * Fields this codec does not carry are left as they were, which is what lets
      * one model be split across several codecs.
      *
-     * A field the stream ended before takes its zero value (RFC-0002 §9.1); a field
+     * In the outermost model, a field the stream ended before takes its zero value (RFC-0002 §9.1); a field
      * the stream ended inside throws. Bytes left over after the last field belong to
      * a newer writer's model and are ignored.
      */

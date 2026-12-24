@@ -243,16 +243,34 @@ pub fn codec_file(
         "    /// Writes the {:?} fields of `value`, in declaration order.\n",
         message.codec
     ));
-    if message.fields.is_empty() {
+    let value_name = if message.fields.is_empty() {
+        ""
+    } else {
+        " value"
+    };
+    let empty = message.fields.is_empty() && !message.nesting.depth_checked;
+    if empty {
         out.push_str(&format!(
             "    static void encode(Writer&, const {model_type}&) {{}}\n\n"
         ));
     } else {
         out.push_str(&format!(
-            "    static void encode(Writer& writer, const {model_type}& value) {{\n"
+            "    static void encode(Writer& writer, const {model_type}&{value_name}) {{\n"
         ));
+        if message.nesting.depth_checked {
+            out.push_str(
+                "        if (writer.too_deep()) {\n            \
+                 throw std::length_error(\"fomoxa: a nested model is deeper than 64 levels (RFC-0002 §5.3)\");\n        }\n",
+            );
+        }
         for field in &message.fields {
-            encode_field(&mut out, field, &message.codec);
+            if message.counts_depth(&field.ty) {
+                out.push_str("        writer.enter_nested();\n");
+                encode_field(&mut out, field, &message.codec);
+                out.push_str("        writer.leave_nested();\n");
+            } else {
+                encode_field(&mut out, field, &message.codec);
+            }
         }
         out.push_str("    }\n\n");
     }
@@ -266,20 +284,25 @@ pub fn codec_file(
          /// Fields this codec does not carry are left as they were, which is what lets one\n    \
          /// model be split across several codecs.\n    \
          ///\n    \
-         /// A field the stream ended before takes its zero value (RFC-0002 §9.1); a field\n    \
+         /// In the outermost model, a field the stream ended before takes its zero value (RFC-0002 §9.1); a field\n    \
          /// the stream ended inside is an error. Bytes left over after the last field\n    \
          /// belong to a newer writer's model and are ignored.\n",
     );
-    if message.fields.is_empty() {
+    if empty {
         out.push_str(&format!(
             "    static DecodeError decode(Reader&, {model_type}&) {{ return DecodeError{{}}; }}\n"
         ));
     } else {
         out.push_str(&format!(
-            "    static DecodeError decode(Reader& reader, {model_type}& value) {{\n"
+            "    static DecodeError decode(Reader& reader, {model_type}&{value_name}) {{\n"
         ));
+        if message.nesting.depth_checked {
+            out.push_str(
+                "        if (DecodeError error = reader.check_depth(); !error.ok()) return error;\n",
+            );
+        }
         for field in &message.fields {
-            decode_field(&mut out, field, &message.codec);
+            decode_field(&mut out, field, message);
         }
         out.push_str("        return DecodeError{};\n");
         out.push_str("    }\n");
@@ -294,6 +317,9 @@ pub fn codec_file(
 fn write_includes(out: &mut String, model: &Model, message: &Message, imports: &Imports<'_>) {
     out.push_str("#include <cstddef>\n");
     out.push_str("#include <cstdint>\n");
+    if message.nesting.depth_checked {
+        out.push_str("#include <stdexcept>\n");
+    }
     out.push_str("#include <string>\n");
     out.push_str("#include <vector>\n\n");
     out.push_str("#include \"runtime.hpp\"\n");
@@ -362,15 +388,20 @@ fn encode_scalar(out: &mut String, ty: &WireType, place: &str, codec: &str, pad:
     }
 }
 
-fn decode_field(out: &mut String, field: &Field, codec: &str) {
+fn decode_field(out: &mut String, field: &Field, message: &Message) {
+    let codec = &message.codec;
     let place = format!("value.{}", field.name);
 
     if let Some(name) = as_model(&field.ty) {
         let nested = codec_type_name(name, codec);
+        out.push_str("        {\n");
+        out.push_str("            std::size_t outer = reader.enter_nested();\n");
         out.push_str(&format!(
-            "        if (DecodeError error = {nested}::decode(reader, {place}); !error.ok()) \
+            "            if (DecodeError error = {nested}::decode(reader, {place}); !error.ok()) \
              return error;\n"
         ));
+        out.push_str("            reader.leave_nested(outer);\n");
+        out.push_str("        }\n");
         return;
     }
 
@@ -378,10 +409,11 @@ fn decode_field(out: &mut String, field: &Field, codec: &str) {
         out.push_str("        {\n");
         out.push_str("            std::size_t count = 0;\n");
         out.push_str("            if (!reader.field_absent()) {\n");
-        out.push_str(
-            "                if (DecodeError error = reader.read_array_count(count); \
+        out.push_str(&format!(
+            "                if (DecodeError error = reader.read_array_count({}, count); \
              !error.ok()) return error;\n",
-        );
+            message.minimum_size(element_type).max(1)
+        ));
         out.push_str("            }\n");
         out.push_str(&format!("            auto& elements = {place};\n"));
         out.push_str("            if (elements.size() > count) {\n");
@@ -389,13 +421,33 @@ fn decode_field(out: &mut String, field: &Field, codec: &str) {
             "                elements.erase(elements.begin() + static_cast<std::ptrdiff_t>(count), elements.end());\n",
         );
         out.push_str("            }\n");
-        out.push_str("            elements.reserve(count < 4096 ? count : 4096);\n");
+        let preallocated = message.preallocated_elements(element_type);
+        out.push_str(&format!(
+            "            elements.reserve(count < {preallocated} ? count : {preallocated});\n"
+        ));
+        let nested = as_model(element_type).is_some();
+        let sized = message.minimum_size(element_type) > 0;
+        if nested {
+            out.push_str("            std::size_t outer = reader.enter_nested();\n");
+        }
         out.push_str("            for (std::size_t i = 0; i < count; ++i) {\n");
         out.push_str("                if (i == elements.size()) {\n");
         out.push_str("                    elements.emplace_back();\n");
         out.push_str("                }\n");
+        if !sized {
+            out.push_str("                std::size_t start = reader.position();\n");
+        }
         decode_element_into(out, element_type, "elements", codec);
+        if !sized {
+            out.push_str(
+                "                if (DecodeError error = reader.check_element(start); \
+                 !error.ok()) return error;\n",
+            );
+        }
         out.push_str("            }\n");
+        if nested {
+            out.push_str("            reader.leave_nested(outer);\n");
+        }
         out.push_str("        }\n");
         return;
     }
@@ -510,6 +562,13 @@ mod tests {
                 locations: &locations,
             },
         )
+    }
+
+    #[test]
+    fn an_element_of_unknown_size_is_checked_after_it_is_read() {
+        let text = generated(&[("Places", "Array<Vector3>")]);
+        assert!(text.contains("reader.read_array_count(1, count)"), "{text}");
+        assert!(text.contains("reader.check_element(start)"), "{text}");
     }
 
     #[test]

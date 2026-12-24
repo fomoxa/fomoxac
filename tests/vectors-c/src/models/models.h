@@ -128,3 +128,27 @@ struct Team {
     FOMOXA_CODEC("edge")
     FomoxaArray_PlayerInfo Roster;
 };
+
+FOMOXA_MODEL
+FOMOXA_CODEC("edge")
+struct Squad {
+    FOMOXA_FIELD(Player)
+    FOMOXA_CODEC("edge")
+    struct Player Leader;
+
+    FOMOXA_FIELD(Array<Player>)
+    FOMOXA_CODEC("edge")
+    FomoxaArray_Player Members;
+
+    FOMOXA_FIELD(u32)
+    FOMOXA_CODEC("edge")
+    uint32_t Score;
+};
+
+FOMOXA_MODEL
+FOMOXA_CODEC("edge")
+struct Node {
+    FOMOXA_FIELD(Array<Node>)
+    FOMOXA_CODEC("edge")
+    FomoxaArray_Node Children;
+};

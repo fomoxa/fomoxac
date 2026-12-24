@@ -1,4 +1,5 @@
-use crate::ir::Schema;
+use crate::fingerprint;
+use crate::ir::{Field, Message, Schema};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Verdict {
@@ -33,6 +34,11 @@ pub enum Change {
         index: usize,
         old: (String, String),
         new: (String, String),
+    },
+    NestedChanged {
+        index: usize,
+        name: String,
+        ty: String,
     },
     MessageAdded,
     MessageRemoved,
@@ -90,6 +96,11 @@ impl Report {
                         out.push_str(&format!("    old: {}:{}\n", old.0, old.1));
                         out.push_str(&format!("    new: {}:{}\n", new.0, new.1));
                     }
+                    Change::NestedChanged { index, name, ty } => {
+                        out.push_str(&format!(
+                            "  field[{index}] {name}:{ty} holds a model that changed\n"
+                        ));
+                    }
                     Change::MessageAdded => out.push_str("  + new message\n"),
                     Change::MessageRemoved => out.push_str("  - message removed\n"),
                 }
@@ -114,6 +125,7 @@ pub fn compare(base: &Schema, head: &Schema) -> Report {
                 &head_message.name,
                 &base_message.fields,
                 &head_message.fields,
+                nested_change(base, base_message, head, head_message),
             )),
             None => messages.push(MessageDiff {
                 name: head_message.name.clone(),
@@ -143,14 +155,41 @@ pub fn compare(base: &Schema, head: &Schema) -> Report {
     }
 }
 
-fn diff(name: &str, base: &[crate::ir::Field], head: &[crate::ir::Field]) -> MessageDiff {
+fn nested_change(
+    base: &Schema,
+    base_message: &Message,
+    head: &Schema,
+    head_message: &Message,
+) -> Option<Change> {
+    prefixes(base, base_message)
+        .iter()
+        .zip(&prefixes(head, head_message))
+        .position(|(old, new)| old != new)
+        .map(|index| {
+            let field = &head_message.fields[index];
+            Change::NestedChanged {
+                index,
+                name: field.name.clone(),
+                ty: field.ty.spelling(),
+            }
+        })
+}
+
+fn prefixes(schema: &Schema, message: &Message) -> Vec<fingerprint::Fingerprint> {
+    schema
+        .model(&message.model)
+        .map(|model| fingerprint::message_prefixes(model, &message.codec, &schema.models))
+        .unwrap_or_default()
+}
+
+fn diff(name: &str, base: &[Field], head: &[Field], nested: Option<Change>) -> MessageDiff {
     let mut changes = Vec::new();
 
     for index in 0..base.len().max(head.len()) {
         match (base.get(index), head.get(index)) {
             (Some(old), Some(new)) => {
-                let unchanged = crate::fingerprint::canonical_field_name(&old.name)
-                    == crate::fingerprint::canonical_field_name(&new.name)
+                let unchanged = fingerprint::canonical_field_name(&old.name)
+                    == fingerprint::canonical_field_name(&new.name)
                     && old.ty == new.ty;
                 let old = (old.name.clone(), old.ty.spelling());
                 let new = (new.name.clone(), new.ty.spelling());
@@ -172,7 +211,15 @@ fn diff(name: &str, base: &[crate::ir::Field], head: &[crate::ir::Field]) -> Mes
         }
     }
 
-    let (verdict, reason) = classify(&changes, base.len(), head.len());
+    let (mut verdict, mut reason) = classify(&changes, base.len(), head.len());
+    if let Some(nested) = nested.filter(|_| verdict != Verdict::Breaking) {
+        changes.insert(0, nested);
+        verdict = Verdict::Breaking;
+        reason = "a nested model changed; only the outermost model of a message may gain or \
+                  lose trailing fields, so peers either side of it will refuse each other \
+                  (RFC-0002 §5.2)"
+            .to_owned();
+    }
 
     MessageDiff {
         name: name.to_owned(),
@@ -260,27 +307,34 @@ fn reordered(changes: &[Change]) -> bool {
 mod tests {
     use std::path::PathBuf;
 
-    use super::{compare, Verdict};
+    use super::{compare, MessageDiff, Verdict};
     use crate::ir::Schema;
     use crate::model::{Field, Model};
 
     fn schema(fields: &[(&str, &str)]) -> Schema {
-        Schema::build(&[Model {
-            name: "Player".to_owned(),
-            source: PathBuf::from("src/models.rs"),
-            line: 1,
-            codecs: vec!["edge".to_owned()],
-            fields: fields
-                .iter()
-                .map(|(name, ty)| Field {
-                    name: (*name).to_owned(),
-                    network_type: (*ty).to_owned(),
-                    codecs: vec!["edge".to_owned()],
-                    line: 1,
-                })
-                .collect(),
-        }])
-        .expect("build")
+        models(&[("Player", fields)])
+    }
+
+    fn models(declared: &[(&str, &[(&str, &str)])]) -> Schema {
+        let parsed: Vec<Model> = declared
+            .iter()
+            .map(|(name, fields)| Model {
+                name: (*name).to_owned(),
+                source: PathBuf::from("src/models.rs"),
+                line: 1,
+                codecs: vec!["edge".to_owned()],
+                fields: fields
+                    .iter()
+                    .map(|(name, ty)| Field {
+                        name: (*name).to_owned(),
+                        network_type: (*ty).to_owned(),
+                        codecs: vec!["edge".to_owned()],
+                        line: 1,
+                    })
+                    .collect(),
+            })
+            .collect();
+        Schema::build(&parsed).expect("build")
     }
 
     const V1: &[(&str, &str)] = &[("id", "u32"), ("x", "f32"), ("y", "f32")];
@@ -383,6 +437,73 @@ mod tests {
         let head = &[("id", "u64"), ("x", "f32"), ("y", "f32")];
         assert_eq!(verdict(V1, head), Verdict::Breaking);
         assert_eq!(reason(V1, head), "field wire type changed");
+    }
+
+    const ROSTER_V1: &[(&str, &str)] = &[("id", "u32")];
+    const ROSTER_V2: &[(&str, &str)] = &[("id", "u32"), ("hp", "u32")];
+
+    fn team(owner: &[(&str, &str)], player: &[(&str, &str)]) -> Schema {
+        models(&[("Player", player), ("Team", owner)])
+    }
+
+    fn team_diff(base: &Schema, head: &Schema) -> MessageDiff {
+        compare(base, head)
+            .messages
+            .into_iter()
+            .find(|message| message.name == "Team.edge")
+            .expect("Team.edge")
+    }
+
+    #[test]
+    fn appending_to_a_model_inside_an_array_breaks_the_message_that_holds_it() {
+        let owner = &[("round", "u32"), ("players", "Array<Player>")];
+        let report = compare(&team(owner, ROSTER_V1), &team(owner, ROSTER_V2));
+        let text = report.render(false);
+
+        assert_eq!(report.verdict(), Verdict::Breaking);
+        assert!(
+            text.contains("Player.edge:\n  + hp:u32 at index 1\n  COMPATIBLE"),
+            "{text}"
+        );
+        assert!(
+            text.contains("field[1] players:Array<Player> holds a model that changed"),
+            "{text}"
+        );
+        assert!(text.contains("BREAKING: a nested model changed"), "{text}");
+    }
+
+    #[test]
+    fn removing_the_last_field_of_a_nested_model_is_breaking() {
+        let owner = &[("leader", "Player")];
+        let diff = team_diff(&team(owner, ROSTER_V2), &team(owner, ROSTER_V1));
+        assert_eq!(diff.verdict, Verdict::Breaking);
+    }
+
+    #[test]
+    fn a_change_two_models_deep_reaches_the_outermost_message() {
+        let build = |player| {
+            models(&[
+                ("Player", player),
+                ("Squad", &[("players", "Array<Player>")]),
+                ("Team", &[("squad", "Squad")]),
+            ])
+        };
+        let diff = team_diff(&build(ROSTER_V1), &build(ROSTER_V2));
+        assert_eq!(diff.verdict, Verdict::Breaking);
+    }
+
+    #[test]
+    fn an_append_next_to_a_nested_change_is_breaking() {
+        let base = team(&[("leader", "Player")], ROSTER_V1);
+        let head = team(&[("leader", "Player"), ("score", "u32")], ROSTER_V2);
+        assert_eq!(team_diff(&base, &head).verdict, Verdict::Breaking);
+    }
+
+    #[test]
+    fn appending_a_field_that_holds_a_new_model_is_compatible() {
+        let base = team(&[("round", "u32")], ROSTER_V1);
+        let head = team(&[("round", "u32"), ("leader", "Player")], ROSTER_V2);
+        assert_eq!(team_diff(&base, &head).verdict, Verdict::Compatible);
     }
 
     #[test]

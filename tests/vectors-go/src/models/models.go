@@ -45,3 +45,15 @@ type Team struct {
 	Scores  []uint32     `fomoxa:"Array<u32>" codec:"edge"`
 	Roster  []PlayerInfo `fomoxa:"Array<PlayerInfo>" codec:"edge"`
 }
+
+//fomoxa:model codec=edge
+type Squad struct {
+	Leader  Player   `fomoxa:"Player" codec:"edge"`
+	Members []Player `fomoxa:"Array<Player>" codec:"edge"`
+	Score   uint32   `fomoxa:"u32" codec:"edge"`
+}
+
+//fomoxa:model codec=edge
+type Node struct {
+	Children []Node `fomoxa:"Array<Node>" codec:"edge"`
+}

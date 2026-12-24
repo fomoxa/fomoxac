@@ -3,8 +3,8 @@
 // source: src/models/player.h
 // model: Player
 // fingerprint: sha256:eb1e1a594c929156c3c1545ba37fd8d07a515735a237704178cec4fc5b194f2e
-// fomoxac-version: 0.2.3
-// generated-at: 2026-10-30T06:51:28Z
+// fomoxac-version: 0.2.4
+// generated-at: 2026-12-24T07:40:19Z
 
 #pragma once
 

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generator": "fomoxac 0.2.3",
+  "generator": "fomoxac 0.2.4",
   "schema_fingerprint": "sha256:34446be0352710248876112e19ace1e99d4fe72c5c3447bf9732c7f6bc80d5b6",
   "sha256_of": "each file with its `// generated-at:` line emptied, so an unchanged schema keeps an unchanged digest",
   "sources": {
@@ -16,28 +16,28 @@
           "model": "Player",
           "codec": "edge",
           "fingerprint": "sha256:19d8f679a9bb419fad6a11350c111bf9616b8f2e3bf281fb5c9be837216ca2fa",
-          "sha256": "3183489511e0b1eee740da046c36fa7eb54f4e47c1efd573ff88bec9d176c641"
+          "sha256": "0375478d198941e7798897917d28aac615c46fbb06f8d26946518c6e6b16d9e7"
         },
         {
           "path": "src/generated/PlayerUnityCodec.cs",
           "model": "Player",
           "codec": "unity",
           "fingerprint": "sha256:3a09927a6d1a81f17c7ca42ee0bd208ad552c9b688495fa42483e310b09381c6",
-          "sha256": "f72fe285a5d25a9df5ac93fee6f40863ea390586b9dab826bcacd4c4e8ab1ed6"
+          "sha256": "f9d08e370fc3835eaadaa07a3fc504d045c5e0f6b049cc42483d3be107c15b37"
         },
         {
           "path": "src/generated/PlayerInfoEdgeCodec.cs",
           "model": "PlayerInfo",
           "codec": "edge",
           "fingerprint": "sha256:b87a1c88c5b6e0ddeff880c1b11d61633d4c0cfc7fcd31a10bbea40d6c3fbbcd",
-          "sha256": "463c573970639e905194d68bb81fde9fc444fa69642bb276f9c52339f915f501"
+          "sha256": "7fab5e5067ec99fdd473bd63aa3f50f3fca22e3132f30749c63e1ef5b7af9291"
         },
         {
           "path": "src/generated/TeamEdgeCodec.cs",
           "model": "Team",
           "codec": "edge",
           "fingerprint": "sha256:f79fa59bf3400d19999deaf42322718ad97dd114c5aa2f616c3536372f548e9b",
-          "sha256": "a1c878cb2d352624fc6b20bd12d61c26cdbe8fd3497f63f723e83314c0848ae9"
+          "sha256": "9cb80180f5e7138e14f6f4e3adf4b066add8980424f59ec77f592983b897ff62"
         }
       ]
     }
@@ -46,12 +46,12 @@
     {
       "path": "src/generated/Runtime.cs",
       "kind": "runtime",
-      "sha256": "ee1abec709cc3a0d26ff760611ee6277d6e3cff94ca7f7843e255030011dcd56"
+      "sha256": "3c4f2a72c4e55ca58895332794d5d5e5e20f98531c906687edad6b677e383a32"
     },
     {
       "path": "src/generated/Handshake.cs",
       "kind": "handshake",
-      "sha256": "3a0d2e36e05c57c74b0e693011cc193779eb04a81420865d6c822b96d7e80c6c"
+      "sha256": "149441764a5dee32d260cdf8cc39f0c31305c1ffda2cc82f89abf6a412c2e56d"
     }
   ]
 }
